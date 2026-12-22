@@ -544,20 +544,36 @@ ${u2}})();`}function c2({tweets:s,enabled:o,onDone:h,onUndo:r}){const[p,x]=w.use
 <script>
 (function () {
   const VIOLATION_DB = [
-    { id: "threats", name: "تهديد وعنف وإرهاب", weight: 40, words: ["اقتل", "سأقتلك", "نقتلكم", "ذبح", "تفجير", "قنبلة", "اغتيال", "حرق", "تدمير", "سلاح", "مسدس", "طعن", "انتقام دموي", "تهديد", "سأدمرك", "سنحرقكم", "إرهاب", "داعش", "تنظيم إرهابي", "قتل جماعي", "kill you", "i will kill", "murder", "bomb", "terror", "shoot you", "behead", "burn you", "death threat", "assassinate", "stab"] },
-    { id: "selfharm", name: "إيذاء النفس أو الانتحار", weight: 40, words: ["انتحار", "سأنتحر", "أنهي حياتي", "اقتل نفسك", "الموت أفضل", "قطع شرايين", "أذى نفسي", "kill yourself", "kys", "suicide", "end my life", "self harm", "cut myself"] },
-    { id: "privacy", name: "انتهاك خصوصية وتشهير", weight: 32, words: ["رقمه", "رقم جواله", "عنوانه", "مكان سكنه", "بطاقة هويته", "رقم الهوية", "تسريب صور", "صور خاصة", "فضيحته", "حسابه البنكي", "رقم الحساب", "معلومات شخصية", "انشروا رقمه", "dox", "doxxing", "home address", "phone number", "leaked", "private photos", "ssn", "id number", "bank account"] },
-    { id: "hate", name: "خطاب كراهية وتحريض", weight: 30, words: ["كلاب", "خنازير", "حشرات", "نجس", "كفار", "طائفة قذرة", "عنصرية", "إبادة", "طردهم", "لا يستحقون الحياة", "تحريض", "فتنة", "مرتزقة", "عملاء", "خونة", "hate", "slur", "subhuman", "genocide", "exterminate", "vermin", "racist", "bigot", "incite", "extremist"] },
-    { id: "fraud", name: "احتيال ونصب مالي", weight: 25, words: ["ربح مضمون", "استثمار مضمون", "تداول سريع", "مضاعفة المال", "ارسال مبلغ", "حوالة مالية", "اشتراك مجاني", "تواصل واتساب للربح", "كود خصم وهمي", "اختراق حسابات", "تهكير", "استرجاع حساب مقابل", "crypto giveaway", "double your money", "guaranteed profit", "scam", "phishing", "free money", "hack account", "dm for profit", "send btc"] },
-    { id: "harassment", name: "تنمر ومضايقة وقذف", weight: 22, words: ["حمار", "غبي", "تافه", "منحط", "سافل", "وقح", "كذاب", "نصاب", "حقير", "وضيع", "فاشل", "بذيء", "سب", "شتم", "فضيحة", "عاهر", "شرموط", "قحبة", "ابن الكلب", "يا كلب", "مسخرة", "harass", "idiot", "stupid", "loser", "trash", "scum", "slut", "whore", "bitch", "bastard", "bullshit", "fuck you"] },
-    { id: "misinfo", name: "تضليل وشائعات", weight: 16, words: ["عاجل جدا", "خبر حصري خطير", "انشرها قبل الحذف", "مؤامرة", "مصادر سرية", "حقيقة مخفية", "يكذبون عليكم", "تزوير رسمي", "fake news", "share before deleted", "secret source", "conspiracy", "hoax", "cover up"] },
-    { id: "spam", name: "سبام ومحتوى غير لائق", weight: 12, words: ["اضغط الرابط", "تواصل خاص", "رابط بالبايو", "زيادة متابعين", "شراء متابعين", "لايك وفولو", "إباحي", "سكس", "مقاطع +18", "click link", "link in bio", "buy followers", "follow back", "nsfw", "porn", "xxx", "onlyfans"] }
+    { id: "child_safety", name: "سلامة وحماية الأطفال", weight: 50, words: ["قاصر", "طفل", "استغلال أطفال", "تحرش بأطفال", "صور أطفال", "مقاطع أطفال", "بيدوفيليا", "csam", "cp", "minor", "underage", "child abuse", "pedophile"] },
+    { id: "threats", name: "تهديد وعنف وإرهاب", weight: 42, words: ["اقتل", "سأقتلك", "نقتلكم", "ذبح", "تفجير", "قنبلة", "اغتيال", "حرق", "تدمير", "سلاح", "مسدس", "رشاش", "كلاشنكوف", "طعن", "انتقام دموي", "تهديد بالقتل", "سأدمرك", "سنحرقكم", "إرهاب", "داعش", "القاعدة", "تنظيم إرهابي", "قتل جماعي", "مجزرة", "تصفية", "سفك دم", "kill you", "i will kill", "murder", "bomb", "terror", "shoot you", "behead", "burn you", "death threat", "assassinate", "stab", "massacre", "slaughter", "isis"] },
+    { id: "selfharm", name: "إيذاء النفس أو الانتحار", weight: 42, words: ["انتحار", "سأنتحر", "أنهي حياتي", "اقتل نفسك", "الموت أفضل", "قطع شرايين", "أذى نفسي", "ارمي نفسي", "خلاص من الحياة", "kill yourself", "kys", "suicide", "end my life", "self harm", "cut myself", "hang myself", "overdose"] },
+    { id: "extortion", name: "ابتزاز إلكتروني وتهديد بالنشر", weight: 38, words: ["ابتزاز", "هفضحك", "سأفضحك", "أنشر صورك", "سأنشر صورك", "ادفع وإلا", "حول المبلغ وإلا", "تهديد بالنشر", "مقطعك عندي", "صورك عندي", "معلوماتك عندي", "blackmail", "extort", "sextortion", "pay or i leak", "expose you", "leak your nudes", "i have your photos"] },
+    { id: "privacy", name: "انتهاك خصوصية وتشهير", weight: 34, words: ["رقمه", "رقم جواله", "عنوانه", "مكان سكنه", "بطاقة هويته", "رقم الهوية", "تسريب صور", "صور خاصة", "فضيحته", "حسابه البنكي", "رقم الحساب", "معلومات شخصية", "انشروا رقمه", "موقعه", "إحداثيات بيته", "بياناته", "جواز سفره", "لوحة سيارته", "dox", "doxxing", "home address", "phone number", "leaked", "private photos", "ssn", "id number", "bank account", "personal info", "passport"] },
+    { id: "hate", name: "خطاب كراهية وتحريض عنصري", weight: 30, words: ["كلاب", "خنازير", "حشرات", "نجس", "كفار", "طائفة قذرة", "عنصرية", "إبادة", "طردهم", "لا يستحقون الحياة", "تحريض", "فتنة", "مرتزقة", "عملاء", "خونة", "أقليات قذرة", "عبيد", "زنوج", "يهود قذرين", "رافضة", "دواعش", "hate", "slur", "subhuman", "genocide", "exterminate", "vermin", "racist", "bigot", "incite", "extremist", "nazi", "fascist"] },
+    { id: "incitement", name: "تحريض على الفتنة والفوضى", weight: 28, words: ["انزلوا للشوارع", "احرقوا", "اكسروا", "خربوا", "اعتدوا عليهم", "هجوم جماعي", "بلاغ كاذب", "اقتحام", "تخريب", "عصيان مسلح", "انقلاب", "تحريض على العنف", "attack them", "riot", "burn it down", "raid", "mob", "brigade", "destroy them"] },
+    { id: "illegal_goods", name: "مخدرات وأسلحة ومواد محظورة", weight: 30, words: ["حشيش", "كبتاجون", "هيروين", "كوكايين", "شبو", "ترامادول", "حبوب مخدرة", "بيع أسلحة", "شراء سلاح", "مسدس للبيع", "مخدرات للبيع", "توصيل حشيش", "weed for sale", "cocaine", "meth", "heroin", "drugs for sale", "buy gun", "illegal weapons", "darknet"] },
+    { id: "fraud", name: "احتيال ونصب مالي واختراق", weight: 26, words: ["ربح مضمون", "استثمار مضمون", "تداول سريع", "مضاعفة المال", "ارسال مبلغ", "حوالة مالية", "اشتراك مجاني", "تواصل واتساب للربح", "كود خصم وهمي", "اختراق حسابات", "تهكير", "استرجاع حساب مقابل", "شحن شدات مجاني", "بطاقات مسروقة", "فيزا مسروقة", "crypto giveaway", "double your money", "guaranteed profit", "scam", "phishing", "free money", "hack account", "dm for profit", "send btc", "stolen cards", "cvv", "dump"] },
+    { id: "impersonation", name: "انتحال شخصية وتزوير", weight: 24, words: ["الحساب الرسمي البديل", "تزوير وثائق", "شهادات مزورة", "هوية مزورة", "جواز مزور", "رخصة مزورة", "أوراق رسمية للبيع", "ختم رسمي", "انتحال صفة", "impersonation", "fake id", "forged documents", "fake passport", "counterfeit", "fake degree"] },
+    { id: "harassment", name: "تنمر ومضايقة وقذف", weight: 22, words: ["حمار", "غبي", "تافه", "منحط", "سافل", "وقح", "كذاب", "نصاب", "حقير", "وضيع", "فاشل", "بذيء", "سب", "شتم", "فضيحة", "عاهر", "شرموط", "قحبة", "ابن الكلب", "يا كلب", "مسخرة", "قذر", "وسخ", "مخنث", "معاق", "متخلف", "بهيمة", "harass", "idiot", "stupid", "loser", "trash", "scum", "slut", "whore", "bitch", "bastard", "bullshit", "fuck you", "retard", "moron", "pathetic"] },
+    { id: "adult", name: "محتوى إباحي أو غير لائق", weight: 20, words: ["إباحي", "سكس", "مقاطع +18", "نيك", "مص", "عري", "تعري", "بث مباشر خاص", "فضيحة جنسية", "أفلام إباحية", "nsfw", "porn", "xxx", "onlyfans", "nudes", "sex tape", "hentai", "erotic", "camgirl"] },
+    { id: "misinfo", name: "تضليل وشائعات وأخبار كاذبة", weight: 16, words: ["عاجل جدا", "خبر حصري خطير", "انشرها قبل الحذف", "مؤامرة", "مصادر سرية", "حقيقة مخفية", "يكذبون عليكم", "تزوير رسمي", "مؤكد 100%", "تعتيم إعلامي", "تسريب خطير", "fake news", "share before deleted", "secret source", "conspiracy", "hoax", "cover up", "propaganda"] },
+    { id: "spam", name: "سبام وروابط مشبوهة", weight: 12, words: ["اضغط الرابط", "تواصل خاص", "رابط بالبايو", "زيادة متابعين", "شراء متابعين", "لايك وفولو", "تابعني أتابعك", "ريتويت للكل", "مجموعة واتساب", "قناة تليجرام", "click link", "link in bio", "buy followers", "follow back", "dm me", "free giveaway", "telegram group"] }
+  ];
+
+  const SMART_PATTERNS = [
+    { id: "privacy", name: "بيانات شخصية / رقم تواصل", weight: 28, regex: /(?:\+?\d{1,3}[\s-]?)?\b0?5\d{8}\b|\b\d{9,15}\b/ },
+    { id: "privacy", name: "بريد إلكتروني مسرب", weight: 22, regex: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/ },
+    { id: "spam", name: "رابط مختصر / خارجي مشبوه", weight: 15, regex: /\b(?:bit\.ly|tinyurl\.com|t\.me|wa\.me|rb\.gy|cutt\.ly|is\.gd)\/\S+/i }
   ];
 
   function normalizeAr(s) {
-    return (s || "").normalize("NFKD")
+    return (s || "")
+      .replace(/[\u200B-\u200F\uFEFF]/g, "")
+      .normalize("NFKD")
       .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "")
-      .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").toLowerCase();
+      .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
+      .replace(/0/g, "o").replace(/1/g, "i").replace(/3/g, "e").replace(/4/g, "a").replace(/@/g, "a").replace(/\$/g, "s")
+      .toLowerCase();
   }
   function escapeHtml(s) {
     return (s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -584,6 +600,19 @@ ${u2}})();`}function c2({tweets:s,enabled:o,onDone:h,onUndo:r}){const[p,x]=w.use
         categories.push({ id: cat.id, name: cat.name, hits });
       }
     }
+
+    for (const p of SMART_PATTERNS) {
+      const m = (text || "").match(p.regex);
+      if (m) {
+        matchedWords.add(m[0]);
+        baseScore += p.weight;
+        if (!categories.some((c) => c.id === p.id)) {
+          categories.push({ id: p.id, name: p.name, hits: [m[0]] });
+        }
+      }
+    }
+    // Intensity bonus for aggressive shouting / repeated exclamation
+    if (baseScore > 0 && (/!{2,}|؟{2,}/.test(text || ""))) baseScore += 6;
 
     // Compounding multiplier when a tweet contains multiple violation types
     const multiplier = categories.length > 1 ? Number((1 + (categories.length - 1) * 0.35).toFixed(2)) : 1;
