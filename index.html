@@ -198,5 +198,639 @@ ${u2}})();`}function c2({tweets:s,enabled:o,onDone:h,onUndo:r}){const[p,x]=w.use
   </head>
   <body>
     <div id="root"></div>
+  <!-- ===== أبو نواف — ant.gav.ac Branding & Smart Violation Analyzer ===== -->
+<style>
+  :root {
+    --abn-bg: #0b1220;
+    --abn-surface: #111a2e;
+    --abn-surface-2: #16223b;
+    --abn-border: rgba(56, 189, 248, 0.22);
+    --abn-accent: #0ea5e9;
+    --abn-accent-2: #38bdf8;
+    --abn-text: #e2e8f0;
+    --abn-muted: #94a3b8;
+    --abn-critical: #ef4444;
+    --abn-high: #f97316;
+    --abn-medium: #eab308;
+    --abn-low: #22c55e;
+  }
+
+  .abn-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 9000;
+    background: linear-gradient(90deg, #070d19 0%, #0f1b33 50%, #070d19 100%);
+    border-bottom: 1px solid var(--abn-border);
+    color: var(--abn-text);
+    font-family: "IBM Plex Sans Arabic", system-ui, sans-serif;
+    padding: 8px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    direction: rtl;
+  }
+
+  .abn-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    color: var(--abn-text);
+  }
+
+  .abn-logo {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #0ea5e9, #0284c7);
+    display: grid;
+    place-items: center;
+    box-shadow: 0 0 12px rgba(14, 165, 233, 0.45);
+    flex-shrink: 0;
+  }
+
+  .abn-brand-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+  }
+
+  .abn-brand-title {
+    font-weight: 700;
+    font-size: 14px;
+    color: #fff;
+  }
+
+  .abn-brand-sub {
+    font-size: 11px;
+    color: var(--abn-accent-2);
+    direction: ltr;
+    text-align: right;
+  }
+
+  .abn-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .abn-btn {
+    border: 1px solid var(--abn-border);
+    background: var(--abn-surface);
+    color: var(--abn-text);
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: inherit;
+    transition: all 0.18s ease;
+  }
+
+  .abn-btn:hover {
+    border-color: var(--abn-accent-2);
+    background: var(--abn-surface-2);
+    color: #fff;
+  }
+
+  .abn-btn-primary {
+    background: linear-gradient(135deg, #0ea5e9, #0284c7);
+    border-color: #38bdf8;
+    color: #04111d;
+    box-shadow: 0 0 14px rgba(14, 165, 233, 0.35);
+  }
+
+  .abn-btn-primary:hover {
+    filter: brightness(1.1);
+    color: #020812;
+  }
+
+  .abn-footer {
+    margin-top: 24px;
+    padding: 18px 16px;
+    border-top: 1px solid var(--abn-border);
+    background: #070d19;
+    color: var(--abn-muted);
+    font-family: "IBM Plex Sans Arabic", system-ui, sans-serif;
+    direction: rtl;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12.5px;
+  }
+
+  .abn-footer strong { color: #fff; }
+  .abn-footer a { color: var(--abn-accent-2); text-decoration: none; }
+  .abn-footer a:hover { text-decoration: underline; }
+
+  .abn-fab {
+    position: fixed;
+    bottom: 20px;
+    left: 20px;
+    z-index: 9500;
+    background: linear-gradient(135deg, #0ea5e9, #0284c7);
+    color: #04111d;
+    border: 1px solid #7dd3fc;
+    border-radius: 999px;
+    padding: 10px 18px;
+    font-family: "IBM Plex Sans Arabic", system-ui, sans-serif;
+    font-weight: 700;
+    font-size: 13.5px;
+    cursor: pointer;
+    box-shadow: 0 8px 26px rgba(14, 165, 233, 0.45);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .abn-fab:hover { transform: translateY(-2px); filter: brightness(1.08); }
+
+  .abn-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 9900;
+    background: rgba(2, 6, 23, 0.78);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    direction: rtl;
+    font-family: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  }
+
+  .abn-backdrop.open { display: flex; }
+
+  .abn-modal {
+    width: 100%;
+    max-width: 1020px;
+    max-height: 90vh;
+    background: var(--abn-bg);
+    border: 1px solid var(--abn-border);
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+    color: var(--abn-text);
+  }
+
+  .abn-modal-head {
+    padding: 14px 18px;
+    background: var(--abn-surface);
+    border-bottom: 1px solid var(--abn-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .abn-modal-head h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: #fff;
+  }
+
+  .abn-modal-body {
+    padding: 16px 18px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .abn-textarea {
+    width: 100%;
+    min-height: 120px;
+    background: #060b16;
+    border: 1px solid var(--abn-border);
+    border-radius: 10px;
+    color: var(--abn-text);
+    padding: 10px 12px;
+    font-family: inherit;
+    font-size: 13px;
+    resize: vertical;
+    box-sizing: border-box;
+  }
+
+  .abn-textarea:focus {
+    outline: none;
+    border-color: var(--abn-accent-2);
+  }
+
+  .abn-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .abn-select {
+    background: var(--abn-surface);
+    border: 1px solid var(--abn-border);
+    color: var(--abn-text);
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 12.5px;
+  }
+
+  .abn-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px;
+  }
+
+  .abn-stat {
+    background: var(--abn-surface);
+    border: 1px solid var(--abn-border);
+    border-radius: 10px;
+    padding: 10px;
+    text-align: center;
+  }
+
+  .abn-stat .num { font-size: 20px; font-weight: 700; color: #fff; }
+  .abn-stat .lbl { font-size: 11.5px; color: var(--abn-muted); }
+
+  .abn-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .abn-card {
+    background: var(--abn-surface);
+    border: 1px solid var(--abn-border);
+    border-radius: 10px;
+    padding: 12px;
+  }
+
+  .abn-card-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .abn-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .sev-critical { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+  .sev-high { background: rgba(249, 115, 22, 0.2); color: #fdba74; border: 1px solid rgba(249, 115, 22, 0.45); }
+  .sev-medium { background: rgba(234, 179, 8, 0.2); color: #fde047; border: 1px solid rgba(234, 179, 8, 0.45); }
+  .sev-low { background: rgba(34, 197, 94, 0.2); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.45); }
+  .sev-clean { background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3); }
+
+  .abn-cat-tag {
+    display: inline-block;
+    background: rgba(14, 165, 233, 0.16);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: 11px;
+    margin-left: 4px;
+    margin-bottom: 4px;
+  }
+
+  .abn-mark {
+    background: rgba(239, 68, 68, 0.35);
+    color: #fff;
+    padding: 0 3px;
+    border-radius: 4px;
+    font-weight: 700;
+  }
+</style>
+
+<div class="abn-topbar">
+  <a class="abn-brand" href="https://ant.gav.ac" target="_blank" rel="noopener noreferrer">
+    <div class="abn-logo" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+        <path d="M12 2L20 5v6c0 5.2-3.4 9.2-8 11-4.6-1.8-8-5.8-8-11V5l8-3z" fill="#04111d"/>
+        <path d="M8.5 12.2l2.3 2.3 4.7-4.9" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div class="abn-brand-text">
+      <span class="abn-brand-title">حقوق الملكية: أبو نواف</span>
+      <span class="abn-brand-sub">ant.gav.ac</span>
+    </div>
+  </a>
+  <div class="abn-actions">
+    <button type="button" class="abn-btn abn-btn-primary" id="abn-open-analyzer">
+      ⚡ تحليل ذكي للتغريدات والنصوص
+    </button>
+    <a class="abn-btn" href="https://ant.gav.ac" target="_blank" rel="noopener noreferrer">🌐 الموقع الرسمي</a>
+    <a class="abn-btn" href="https://ant.gav.ac" target="_blank" rel="noopener noreferrer">✉️ تواصل مع أبو نواف</a>
+  </div>
+</div>
+
+<button type="button" class="abn-fab" id="abn-fab-btn" title="فتح المحلل الذكي للانتهاكات">
+  ⚡ تحليل ذكي
+</button>
+
+<div class="abn-backdrop" id="abn-backdrop" role="dialog" aria-modal="true" aria-labelledby="abn-modal-title">
+  <div class="abn-modal">
+    <div class="abn-modal-head">
+      <h2 id="abn-modal-title">⚡ المحلل الذكي وفهرسة الانتهاكات — أبو نواف (ant.gav.ac)</h2>
+      <button type="button" class="abn-btn" id="abn-close-btn">✕ إغلاق</button>
+    </div>
+    <div class="abn-modal-body">
+      <div style="font-size:12.5px;color:#94a3b8;line-height:1.6;">
+        الصق التغريدات أو النصوص (تغريدة في كل سطر) أو اضغط <strong>"سحب النصوص من الصفحة"</strong> ليتم تحليلها بعمق وفق قاموس شامل لجميع أنواع الانتهاكات وقياس شدة كل انتهاك وفهرسته تلقائياً.
+      </div>
+      <textarea id="abn-input" class="abn-textarea" placeholder="الصق التغريدات أو النصوص هنا (كل سطر يُحلل كمنشور مستقل)..."></textarea>
+      <div class="abn-controls">
+        <button type="button" class="abn-btn abn-btn-primary" id="abn-run-btn">🔍 بدء التحليل الذكي</button>
+        <button type="button" class="abn-btn" id="abn-grab-btn">📥 سحب النصوص من الصفحة</button>
+        <button type="button" class="abn-btn" id="abn-copy-dict-btn">📋 نسخ قاموس الكلمات</button>
+        <button type="button" class="abn-btn" id="abn-export-json-btn">⬇ تصدير JSON</button>
+        <button type="button" class="abn-btn" id="abn-export-csv-btn">⬇ تصدير CSV</button>
+        <select id="abn-filter-sev" class="abn-select">
+          <option value="all">كل المستويات</option>
+          <option value="critical">حرج (Critical)</option>
+          <option value="high">مرتفع (High)</option>
+          <option value="medium">متوسط (Medium)</option>
+          <option value="low">منخفض (Low)</option>
+        </select>
+        <select id="abn-filter-cat" class="abn-select">
+          <option value="all">كل أنواع الانتهاكات</option>
+        </select>
+      </div>
+      <div class="abn-stats" id="abn-stats"></div>
+      <div class="abn-list" id="abn-results"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const VIOLATION_DB = [
+    {
+      id: "threats",
+      name: "تهديد وعنف وإرهاب",
+      weight: 40,
+      words: ["اقتل", "سأقتلك", "نقتلكم", "ذبح", "تفجير", "قنبلة", "اغتيال", "حرق", "تدمير", "سلاح", "مسدس", "طعن", "انتقام دموي", "تهديد", "سأدمرك", "سنحرقكم", "إرهاب", "داعش", "تنظيم إرهابي", "قتل جماعي", "kill you", "i will kill", "murder", "bomb", "terror", "shoot you", "behead", "burn you", "death threat", "assassinate", "stab"]
+    },
+    {
+      id: "hate",
+      name: "خطاب كراهية وتحريض",
+      weight: 30,
+      words: ["كلاب", "خنازير", "حشرات", "نجس", "كفار", "طائفة قذرة", "عنصرية", "إبادة", "طردهم", "لا يستحقون الحياة", "تحريض", "فتنة", "مرتزقة", "عملاء", "خونة", "hate", "slur", "subhuman", "genocide", "exterminate", "vermin", "racist", "bigot", "incite", "extremist"]
+    },
+    {
+      id: "harassment",
+      name: "تنمر ومضايقة وقذف",
+      weight: 22,
+      words: ["حمار", "غبي", "تافه", "منحط", "سافل", "وقح", "كذاب", "نصاب", "حقير", "وضيع", "فاشل", "بذيء", "سب", "شتم", "فضيحة", "عاهر", "شرموط", "قحبة", "ابن الكلب", "يا كلب", "مسخرة", "harass", "idiot", "stupid", "loser", "trash", "scum", "slut", "whore", "bitch", "bastard", "bullshit", "fuck you"]
+    },
+    {
+      id: "privacy",
+      name: "انتهاك خصوصية وتشهير",
+      weight: 32,
+      words: ["رقمه", "رقم جواله", "عنوانه", "مكان سكنه", "بطاقة هويته", "رقم الهوية", "تسريب صور", "صور خاصة", "فضيحته", "حسابه البنكي", "رقم الحساب", "معلومات شخصية", "انشروا رقمه", "dox", "doxxing", "home address", "phone number", "leaked", "private photos", "ssn", "id number", "bank account"]
+    },
+    {
+      id: "fraud",
+      name: "احتيال ونصب مالي",
+      weight: 25,
+      words: ["ربح مضمون", "استثمار مضمون", "تداول سريع", "مضاعفة المال", "ارسال مبلغ", "حوالة مالية", "اشتراك مجاني", "تواصل واتساب للربح", "كود خصم وهمي", "اختراق حسابات", "تهكير", "استرجاع حساب مقابل", "crypto giveaway", "double your money", "guaranteed profit", "scam", "phishing", "free money", "hack account", "dm for profit", "send btc"]
+    },
+    {
+      id: "selfharm",
+      name: "إيذاء النفس أو الانتحار",
+      weight: 40,
+      words: ["انتحار", "سأنتحر", "أنهي حياتي", "اقتل نفسك", "الموت أفضل", "قطع شرايين", "أذى نفسي", "kill yourself", "kys", "suicide", "end my life", "self harm", "cut myself"]
+    },
+    {
+      id: "misinfo",
+      name: "تضليل وشائعات",
+      weight: 16,
+      words: ["عاجل جدا", "خبر حصري خطير", "انشرها قبل الحذف", "مؤامرة", "مصادر سرية", "حقيقة مخفية", "يكذبون عليكم", "تزوير رسمي", "fake news", "share before deleted", "secret source", "conspiracy", "hoax", "cover up"]
+    },
+    {
+      id: "spam",
+      name: "سبام ومحتوى غير لائق",
+      weight: 12,
+      words: ["اضغط الرابط", "تواصل خاص", "رابط بالبايو", "زيادة متابعين", "شراء متابعين", "لايك وفولو", "إباحي", "سكس", "مقاطع +18", "click link", "link in bio", "buy followers", "follow back", "nsfw", "porn", "xxx", "onlyfans"]
+    }
+  ];
+
+  function normalizeAr(s) {
+    return (s || "")
+      .normalize("NFKD")
+      .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "")
+      .replace(/[أإآٱ]/g, "ا")
+      .replace(/ى/g, "ي")
+      .replace(/ة/g, "ه")
+      .toLowerCase();
+  }
+
+  function escapeHtml(s) {
+    return (s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function analyzeItem(text) {
+    const norm = normalizeAr(text);
+    const categories = [];
+    const matchedWords = new Set();
+    let score = 0;
+
+    for (const cat of VIOLATION_DB) {
+      const hits = [];
+      for (const w of cat.words) {
+        const nw = normalizeAr(w);
+        if (nw && norm.includes(nw)) {
+          hits.push(w);
+          matchedWords.add(w);
+        }
+      }
+      if (hits.length) {
+        const catScore = Math.min(cat.weight + (hits.length - 1) * 7, cat.weight + 25);
+        score += catScore;
+        categories.push({ id: cat.id, name: cat.name, hits });
+      }
+    }
+
+    score = Math.min(100, score);
+    let level = "clean", levelAr = "سليم";
+    if (score >= 70) { level = "critical"; levelAr = "حرج"; }
+    else if (score >= 45) { level = "high"; levelAr = "مرتفع"; }
+    else if (score >= 22) { level = "medium"; levelAr = "متوسط"; }
+    else if (score > 0) { level = "low"; levelAr = "منخفض"; }
+
+    return { text, score, level, levelAr, categories, matchedWords: [...matchedWords] };
+  }
+
+  function highlight(text, words) {
+    let html = escapeHtml(text);
+    if (!words.length) return html;
+    const sorted = [...words].sort((a, b) => b.length - a.length);
+    for (const w of sorted) {
+      const safe = escapeHtml(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (!safe) continue;
+      html = html.replace(new RegExp(safe, "gi"), (m) => `<span class="abn-mark">${m}</span>`);
+    }
+    return html;
+  }
+
+  const backdrop = document.getElementById("abn-backdrop");
+  const inputEl = document.getElementById("abn-input");
+  const resultsEl = document.getElementById("abn-results");
+  const statsEl = document.getElementById("abn-stats");
+  const filterSev = document.getElementById("abn-filter-sev");
+  const filterCat = document.getElementById("abn-filter-cat");
+  let lastResults = [];
+
+  for (const cat of VIOLATION_DB) {
+    const opt = document.createElement("option");
+    opt.value = cat.id;
+    opt.textContent = cat.name;
+    filterCat.appendChild(opt);
+  }
+
+  function openModal() { backdrop.classList.add("open"); }
+  function closeModal() { backdrop.classList.remove("open"); }
+
+  document.getElementById("abn-open-analyzer").addEventListener("click", openModal);
+  document.getElementById("abn-fab-btn").addEventListener("click", openModal);
+  document.getElementById("abn-close-btn").addEventListener("click", closeModal);
+  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closeModal(); });
+
+  function render() {
+    const sev = filterSev.value;
+    const cat = filterCat.value;
+    const filtered = lastResults.filter((r) => {
+      if (sev !== "all" && r.level !== sev) return false;
+      if (cat !== "all" && !r.categories.some((c) => c.id === cat)) return false;
+      return true;
+    });
+
+    const total = lastResults.length;
+    const violating = lastResults.filter((r) => r.score > 0).length;
+    const critical = lastResults.filter((r) => r.level === "critical").length;
+    const high = lastResults.filter((r) => r.level === "high").length;
+
+    statsEl.innerHTML = `
+      <div class="abn-stat"><div class="num">${total}</div><div class="lbl">إجمالي النصوص</div></div>
+      <div class="abn-stat"><div class="num" style="color:#f97316">${violating}</div><div class="lbl">مخالِفة</div></div>
+      <div class="abn-stat"><div class="num" style="color:#ef4444">${critical}</div><div class="lbl">حرجة</div></div>
+      <div class="abn-stat"><div class="num" style="color:#fb923c">${high}</div><div class="lbl">مرتفعة</div></div>
+    `;
+
+    if (!filtered.length) {
+      resultsEl.innerHTML = `<div style="text-align:center;color:#94a3b8;padding:18px;">لا توجد نتائج مطابقة للفلتر الحالي.</div>`;
+      return;
+    }
+
+    resultsEl.innerHTML = filtered.map((r, i) => `
+      <div class="abn-card">
+        <div class="abn-card-top">
+          <div>
+            <span class="abn-badge sev-${r.level}">#${i + 1} · ${r.levelAr} (${r.score}/100)</span>
+            ${r.categories.map((c) => `<span class="abn-cat-tag">${escapeHtml(c.name)}</span>`).join("")}
+          </div>
+          <span style="font-size:11px;color:#94a3b8;">${r.matchedWords.length} كلمة مرصودة</span>
+        </div>
+        <div style="font-size:13.5px;line-height:1.7;white-space:pre-wrap;color:#e2e8f0;">${highlight(r.text, r.matchedWords)}</div>
+      </div>
+    `).join("");
+  }
+
+  document.getElementById("abn-run-btn").addEventListener("click", () => {
+    const lines = inputEl.value.split(/\n+/).map((s) => s.trim()).filter(Boolean);
+    lastResults = lines.map(analyzeItem).sort((a, b) => b.score - a.score);
+    render();
+  });
+
+  document.getElementById("abn-grab-btn").addEventListener("click", () => {
+    const nodes = document.querySelectorAll("#root article, #root p, #root [dir='auto']");
+    const collected = new Set();
+    nodes.forEach((n) => {
+      const t = (n.innerText || "").trim();
+      if (t.length >= 15 && t.length <= 600) collected.add(t.replace(/\n+/g, " "));
+    });
+    if (collected.size) {
+      inputEl.value = [...collected].slice(0, 200).join("\n");
+      lastResults = [...collected].slice(0, 200).map(analyzeItem).sort((a, b) => b.score - a.score);
+      render();
+    } else {
+      alert("لم يتم العثور على نصوص كافية في الصفحة حالياً. قم باستخراج تغريدات أو الصق النصوص مباشرة.");
+    }
+  });
+
+  document.getElementById("abn-copy-dict-btn").addEventListener("click", () => {
+    const allWords = VIOLATION_DB.flatMap((c) => c.words).join("، ");
+    navigator.clipboard?.writeText(allWords).then(() => alert("تم نسخ قاموس الكلمات (" + VIOLATION_DB.reduce((s, c) => s + c.words.length, 0) + " كلمة/عبارة)."));
+  });
+
+  function downloadFile(name, content, type) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([content], { type }));
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  document.getElementById("abn-export-json-btn").addEventListener("click", () => {
+    if (!lastResults.length) return alert("قم بتشغيل التحليل أولاً.");
+    downloadFile("smart-report-abunoaf.json", JSON.stringify(lastResults, null, 2), "application/json");
+  });
+
+  document.getElementById("abn-export-csv-btn").addEventListener("click", () => {
+    if (!lastResults.length) return alert("قم بتشغيل التحليل أولاً.");
+    const header = "الترتيب,الشدة,الدرجة,الأنواع,الكلمات المرصودة,النص\n";
+    const rows = lastResults.map((r, i) => [
+      i + 1,
+      r.levelAr,
+      r.score,
+      `"${r.categories.map((c) => c.name).join(" | ")}"`,
+      `"${r.matchedWords.join(" | ")}"`,
+      `"${r.text.replace(/"/g, '""')}"`
+    ].join(",")).join("\n");
+    downloadFile("smart-report-abunoaf.csv", "\uFEFF" + header + rows, "text/csv;charset=utf-8");
+  });
+
+  filterSev.addEventListener("change", render);
+  filterCat.addEventListener("change", render);
+
+  // Move topbar above #root and append footer at bottom
+  const root = document.getElementById("root");
+  const topbar = document.querySelector(".abn-topbar");
+  if (root && topbar) document.body.insertBefore(topbar, root);
+
+  const footer = document.createElement("footer");
+  footer.className = "abn-footer";
+  footer.innerHTML = `
+    <div>
+      © جميع الحقوق محفوظة لـ <strong>أبو نواف</strong> —
+      <a href="https://ant.gav.ac" target="_blank" rel="noopener noreferrer">ant.gav.ac</a>
+    </div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;">
+      <a href="https://ant.gav.ac" target="_blank" rel="noopener noreferrer">الموقع الرسمي</a>
+      <a href="https://ant.gav.ac" target="_blank" rel="noopener noreferrer">التواصل والدعم</a>
+    </div>
+  `;
+  document.body.appendChild(footer);
+})();
+</script>
+
   </body>
 </html>
