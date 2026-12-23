@@ -92,15 +92,15 @@ function parseFilters(raw) {
 
 function buildQueries(parsed) {
   const { q, from, since, until } = parsed;
-  const site = from ? `site:x.com/${from}/status` : `(site:x.com OR site:twitter.com)`;
   const dates = [since && `after:${since}`, until && `before:${until}`].filter(Boolean).join(" ");
   const queries = [];
-  const isMultiWord = q.includes(" ") && !q.startsWith('"') && !q.endsWith('"');
-  if (isMultiWord) {
-    queries.push({ label: "exact-phrase", query: [site, `"${q}"`, "status", dates].filter(Boolean).join(" ") });
-  }
-  if (q) {
-    queries.push({ label: "keywords", query: [site, q, "status", dates].filter(Boolean).join(" ") });
+  if (from) {
+    queries.push({ label: "from-x", query: [`site:x.com/${from}/status`, q, dates].filter(Boolean).join(" ") });
+    queries.push({ label: "from-twitter", query: [`site:twitter.com/${from}/status`, q, dates].filter(Boolean).join(" ") });
+  } else {
+    // Verified live: Bing RSS returns real X status URLs for `site:x.com status <sentence>`
+    queries.push({ label: "x-status", query: [`site:x.com status`, q, dates].filter(Boolean).join(" ") });
+    queries.push({ label: "twitter-status", query: [`site:twitter.com status`, q, dates].filter(Boolean).join(" ") });
   }
   return queries;
 }
