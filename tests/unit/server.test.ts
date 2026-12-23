@@ -60,7 +60,10 @@ describe("ربط حساب X", () => {
     const digest = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.get("code_verifier")!))).toString("base64url");
     expect(digest).toBe(url.searchParams.get("code_challenge"));
     expect(jar.has("xrd_x_pending")).toBe(false);
-    expect(jar.get("xrd_x")).not.toContain("A1");
+    // نبحث عن قيم طويلة: رمز من حرفين قد يظهر صدفة في نص مشفّر
+    const raw = jar.get("xrd_x")!;
+    const readable = raw + raw.split(".").map((p) => Buffer.from(p, "base64url").toString("latin1")).join();
+    expect(readable).not.toMatch(/client-id-123|access_token|tester/);
     const cookie = back.headers.getSetCookie().find((c) => c.startsWith("xrd_x="))!;
     expect(cookie).toMatch(/HttpOnly; Secure; SameSite=Lax; Max-Age=34560000/);
     const view = await (await session.GET(req("/api/x/session"))).json();
