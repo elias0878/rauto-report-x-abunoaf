@@ -1,8 +1,38 @@
 {
   "name": "rauto-report-x-abunoaf",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "data": "node scripts/build-data.mjs",
+    "extension": "node scripts/pack-extension.mjs",
+    "dev": "npm run data && npm run extension && vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "npm run data && npm run extension && npm run typecheck && npm run test && vite build",
+    "e2e": "python3 tests/e2e/run.py"
+  },
   "dependencies": {
-    "@vercel/functions": "^4.0.7"
+    "@tanstack/react-virtual": "^3.15.4",
+    "@vercel/functions": "^4.0.8",
+    "lucide-react": "^1.96.0",
+    "preact": "^11.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^20.19.43",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "fake-indexeddb": "^6.2.9",
+    "fflate": "^0.8.4",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^4.1.12"
   }
 }

@@ -13,7 +13,7 @@ from sklearn.linear_model import LogisticRegression
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path('/tmp/lexdata')
 OSACT = Path('/tmp/ds')
-OUT = ROOT / 'arabic-abuse-model.js'
+OUT = ROOT / 'data' / 'arabic-abuse-model.js'
 
 def norm(s: str) -> str:
     s = str(s).lower().replace('<lf>', ' ')

@@ -1,0 +1,8 @@
+node_modules
+dist
+.vercel
+.env*
+__pycache__
+src/generated
+public/extension.zip
+test-results

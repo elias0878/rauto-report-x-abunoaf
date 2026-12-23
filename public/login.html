@@ -70,7 +70,8 @@
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: $("email").value, password: $("pass").value }),
       });
-      if (res.ok) return location.replace("/");
+      // صفحة الدخول قد تظهر مكان أي رابط، فنعيد فتح الرابط نفسه بعد الدخول
+      if (res.ok) return location.pathname.startsWith("/login") ? location.replace("/") : location.reload();
       message = MESSAGES[res.status] || "تعذّر التحقق من الخادم. حاول بعد قليل.";
     } catch {
       message = "تعذّر الاتصال. تحقق من الإنترنت ثم حاول مجدداً.";

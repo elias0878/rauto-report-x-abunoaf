@@ -12,7 +12,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('/tmp/lexdata')
 OSACT = Path('/tmp/ds')
-OUT = ROOT / 'arabic-lexicon.js'
+OUT = ROOT / 'data' / 'arabic-lexicon.js'
 TARGET = 5000
 MAX_N = 3
 MIN_OFF = 2
