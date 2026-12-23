@@ -9,7 +9,8 @@ export default async function middleware(request) {
   const { pathname } = new URL(request.url);
   if (OPEN.has(pathname)) return next();
   if (await hasValidSession(request.headers.get("cookie"))) return next();
-  if (pathname.startsWith("/assets/")) return new Response(null, { status: 401, headers: { "cache-control": "no-store" } });
+  // ملف الإضافة أيضاً، حتى لا تُحفظ صفحة الدخول باسم ‎.xpi‎ إذا انتهت الجلسة
+  if (pathname.startsWith("/assets/") || pathname.startsWith("/extension.")) return new Response(null, { status: 401, headers: { "cache-control": "no-store" } });
   if (pathname.startsWith("/api/")) return Response.json({ error: "انتهت جلستك في الأداة.", code: "app_session" }, { status: 401, headers: { "cache-control": "no-store" } });
   return rewrite(new URL("/login", request.url), { headers: { "cache-control": "no-store" } });
 }
