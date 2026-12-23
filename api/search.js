@@ -1,6 +1,9 @@
-// Upgraded multi-engine, phrase-aware fallback for X search when FxTwitter's search endpoint is down.
-// Supports exact-sentence search ("...") with automatic keyword fallback across Bing & DuckDuckGo HTML.
-// Matching post URLs are hydrated through FxTwitter's public single-post endpoint before returning.
+// Resilient multi-engine sentence search for X posts.
+// Order:
+// 1. Bing RSS (XML, much less likely to captcha on serverless IPs)
+// 2. Bing HTML
+// 3. DuckDuckGo Lite HTML
+// Matching post URLs are hydrated via FxTwitter's public single-post endpoint.
 
 const decodeHtml = (s = "") => s
   .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
@@ -9,8 +12,7 @@ const decodeHtml = (s = "") => s
 const textOf = (html = "") => decodeHtml(html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
 
 const STATUS_RE = /^https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/i;
-
-const UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 function unwrapBingUrl(href) {
   try {
@@ -23,37 +25,58 @@ function unwrapBingUrl(href) {
 
 function unwrapDdgUrl(href) {
   try {
-    const u = new URL(href, "https://html.duckduckgo.com");
-    const uddg = u.searchParams.get("uddg");
-    if (uddg) return uddg;
-    return u.href;
+    const u = new URL(href, "https://lite.duckduckgo.com");
+    return u.searchParams.get("uddg") || u.href;
   } catch { return ""; }
 }
 
-function parseBingResults(html) {
+function parseBingRss(xml) {
+  const items = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
+  const found = [];
+  for (const item of items) {
+    const linkMatch = item.match(/<link>([\s\S]*?)<\/link>/i);
+    if (!linkMatch) continue;
+    const url = decodeHtml(linkMatch[1].trim());
+    const m = url.match(STATUS_RE);
+    if (!m) continue;
+    const titleMatch = item.match(/<title>([\s\S]*?)<\/title>/i);
+    const descMatch = item.match(/<description>([\s\S]*?)<\/description>/i);
+    found.push({ handle: m[1], id: m[2], title: textOf(titleMatch?.[1] || ""), snippet: textOf(descMatch?.[1] || "") });
+  }
+  return found;
+}
+
+function parseBingHtml(html) {
   const blocks = html.match(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][\s\S]*?<\/li>/gi) || [];
   const found = [];
   for (const block of blocks) {
     const anchor = block.match(/<h2\b[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
     if (!anchor) continue;
     const url = unwrapBingUrl(decodeHtml(anchor[1]));
-    const match = url.match(STATUS_RE);
-    if (!match) continue;
+    const m = url.match(STATUS_RE);
+    if (!m) continue;
     const snippetMatch = block.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i);
-    found.push({ handle: match[1], id: match[2], title: textOf(anchor[2]), snippet: textOf(snippetMatch?.[1] || "") });
+    found.push({ handle: m[1], id: m[2], title: textOf(anchor[2]), snippet: textOf(snippetMatch?.[1] || "") });
   }
   return found;
 }
 
-function parseDdgResults(html) {
+function parseDdgLite(html) {
   const found = [];
-  const linkRe = /<a\b[^>]*class=["'][^"']*\bresult__a\b[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const linkRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*class=["'][^"']*\bresult-link\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi;
   let m;
   while ((m = linkRe.exec(html)) !== null) {
     const url = unwrapDdgUrl(decodeHtml(m[1]));
     const match = url.match(STATUS_RE);
     if (!match) continue;
     found.push({ handle: match[1], id: match[2], title: textOf(m[2]), snippet: "" });
+  }
+  // Fallback generic link scan if class order changed
+  if (!found.length) {
+    const anyRe = /https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/gi;
+    while ((m = anyRe.exec(html)) !== null) {
+      found.push({ handle: m[1], id: m[2], title: "", snippet: "" });
+    }
   }
   return found;
 }
@@ -69,51 +92,53 @@ function parseFilters(raw) {
 
 function buildQueries(parsed) {
   const { q, from, since, until } = parsed;
-  const site = from ? `site:x.com/${from}/status` : `(site:x.com OR site:twitter.com) inurl:status`;
+  const site = from ? `site:x.com/${from}/status` : `(site:x.com OR site:twitter.com)`;
   const dates = [since && `after:${since}`, until && `before:${until}`].filter(Boolean).join(" ");
   const queries = [];
-
   const isMultiWord = q.includes(" ") && !q.startsWith('"') && !q.endsWith('"');
   if (isMultiWord) {
-    // 1) Try exact sentence first
-    queries.push({ label: "exact-phrase", query: [site, `"${q}"`, dates].filter(Boolean).join(" ") });
+    queries.push({ label: "exact-phrase", query: [site, `"${q}"`, "status", dates].filter(Boolean).join(" ") });
   }
-  // 2) Fallback: unquoted sentence words (all words matched flexibly)
   if (q) {
-    queries.push({ label: "keywords", query: [site, q, dates].filter(Boolean).join(" ") });
+    queries.push({ label: "keywords", query: [site, q, "status", dates].filter(Boolean).join(" ") });
   }
   return queries;
 }
 
-async function searchBing(query) {
-  const url = `https://www.bing.com/search?q=${encodeURIComponent(query)}&count=25&setlang=ar`;
-  const response = await fetch(url, {
-    headers: {
-      "User-Agent": UA,
-      "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
-      "Accept": "text/html,application/xhtml+xml"
-    },
-    signal: AbortSignal.timeout(10000)
+async function searchBingRss(query) {
+  const url = `https://www.bing.com/search?format=rss&count=25&setlang=ar&q=${encodeURIComponent(query)}`;
+  const r = await fetch(url, {
+    headers: { "User-Agent": UA, "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8", "Accept-Language": "ar,en-US;q=0.9" },
+    signal: AbortSignal.timeout(9000)
   });
-  if (!response.ok) throw new Error(`bing HTTP ${response.status}`);
-  const html = await response.text();
-  if (/challenge-form|anomaly-modal|unusual traffic|captcha/i.test(html)) throw new Error("bing challenged");
-  return parseBingResults(html);
+  if (!r.ok) throw new Error(`bing-rss HTTP ${r.status}`);
+  const xml = await r.text();
+  if (!/<item>/i.test(xml)) throw new Error("bing-rss empty");
+  return parseBingRss(xml);
 }
 
-async function searchDdg(query) {
-  const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}&kl=wt-wt`;
-  const response = await fetch(url, {
-    headers: {
-      "User-Agent": UA,
-      "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
-      "Accept": "text/html,application/xhtml+xml"
-    },
-    signal: AbortSignal.timeout(10000)
+async function searchBingHtml(query) {
+  const url = `https://www.bing.com/search?count=25&setlang=ar&q=${encodeURIComponent(query)}`;
+  const r = await fetch(url, {
+    headers: { "User-Agent": UA, "Accept": "text/html,application/xhtml+xml", "Accept-Language": "ar,en-US;q=0.9" },
+    signal: AbortSignal.timeout(9000)
   });
-  if (!response.ok) throw new Error(`ddg HTTP ${response.status}`);
-  const html = await response.text();
-  return parseDdgResults(html);
+  if (!r.ok) throw new Error(`bing-html HTTP ${r.status}`);
+  const html = await r.text();
+  if (/challenge-form|anomaly-modal|unusual traffic|captcha/i.test(html)) throw new Error("bing-html challenged");
+  return parseBingHtml(html);
+}
+
+async function searchDdgLite(query) {
+  const r = await fetch("https://lite.duckduckgo.com/lite/", {
+    method: "POST",
+    headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", "Accept-Language": "ar,en-US;q=0.9" },
+    body: `q=${encodeURIComponent(query)}&kl=wt-wt`,
+    signal: AbortSignal.timeout(9000)
+  });
+  if (!r.ok) throw new Error(`ddg-lite HTTP ${r.status}`);
+  const html = await r.text();
+  return parseDdgLite(html);
 }
 
 export default async function handler(req, res) {
@@ -136,31 +161,24 @@ export default async function handler(req, res) {
   const errors = [];
 
   for (const step of queryPlan) {
-    // Try Bing first
-    try {
-      const r = await searchBing(step.query);
-      if (r.length) {
-        links = r;
-        usedEngine = "bing";
-        usedMode = step.label;
-        break;
+    for (const [name, fn] of [
+      ["bing-rss", searchBingRss],
+      ["bing-html", searchBingHtml],
+      ["ddg-lite", searchDdgLite]
+    ]) {
+      try {
+        const r = await fn(step.query);
+        if (r.length) {
+          links = r;
+          usedEngine = name;
+          usedMode = step.label;
+          break;
+        }
+      } catch (e) {
+        errors.push(`${name}: ${String(e?.message || e)}`);
       }
-    } catch (e) { errors.push(String(e?.message || e)); }
-
-    // Fallback to DuckDuckGo HTML
-    try {
-      const r = await searchDdg(step.query);
-      if (r.length) {
-        links = r;
-        usedEngine = "duckduckgo";
-        usedMode = step.label;
-        break;
-      }
-    } catch (e) { errors.push(String(e?.message || e)); }
-  }
-
-  if (!links.length && errors.length >= 2) {
-    return res.status(502).json({ error: "تعذّر الوصول إلى فهارس البحث البديلة حالياً.", detail: errors.join(" | ") });
+    }
+    if (links.length) break;
   }
 
   const unique = [...new Map(links.map((item) => [item.id, item])).values()].slice(0, 20);
@@ -190,6 +208,7 @@ export default async function handler(req, res) {
     source: `web-index:${usedEngine}`,
     mode: usedMode,
     indexed: true,
-    foundLinks: unique.length
+    foundLinks: unique.length,
+    diagnostics: results.length ? undefined : errors.slice(0, 6)
   });
 }
