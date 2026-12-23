@@ -1,0 +1,8 @@
+{
+  "name": "rauto-report-x-abunoaf",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vercel/functions": "^4.0.7"
+  }
+}
