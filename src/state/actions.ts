@@ -382,9 +382,9 @@ export function prepareReport(posts: Post[]) {
   go("report");
 }
 
-export function addLog(entry: Omit<LogEntry, "id" | "date">): string {
-  const id = newId();
-  set((s) => ({ log: [{ ...entry, id, date: Date.now() }, ...s.log] }));
+export function addLog(entry: Omit<LogEntry, "id" | "date"> & { id?: string; date?: number }): string {
+  const id = entry.id ?? newId();
+  set((s) => (s.log.some((e) => e.id === id) ? {} : { log: [{ ...entry, id, date: entry.date ?? Date.now() }, ...s.log] }));
   return id;
 }
 export const removeLog = (id: string) => set((s) => ({ log: s.log.filter((e) => e.id !== id) }));

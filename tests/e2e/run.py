@@ -257,7 +257,7 @@ def t_report(pg):
     links = pg.evaluate("navigator.clipboard.readText()").split("\n")
     assert len(links) == 3 and all(re.fullmatch(r"https://x\.com/alpha/status/\d+", x) for x in links), links
     batch.get_by_role("button", name="سكربت التعبئة").click()
-    assert "xrdFill" in pg.evaluate("navigator.clipboard.readText()")
+    assert "xrdEngine" in pg.evaluate("navigator.clipboard.readText()")
     pg.screenshot(path=SHOTS / "report.png", full_page=True)
     send.click(); expect(batch).to_contain_text("أُرسلت")
     batch.get_by_role("button", name="تراجع").click(); expect(send).to_be_visible()
@@ -422,16 +422,48 @@ def t_logout(pg):
     login(pg); tab(pg, "السجل"); expect(pg.locator("[data-archive=alpha]")).to_be_visible()
 
 
-FORM = """<!doctype html><title>form</title><body><h1>Report abuse</h1><div id=s1><label>Your X username <input name=q id=q></label><button type=button onclick="document.getElementById('s2').innerHTML='<label for=u>Username of the reported account</label><input id=u name=reported_user><label for=l>Add links, one URL per line</label><textarea id=l name=links></textarea><label for=d>Describe what\\'s happening. More details</label><textarea id=d name=details></textarea><button type=submit>Submit</button>'">Next</button></div><form id=s2 onsubmit="window.SUBMITTED=1;return false"></form>"""
+# يحاكي سلوك نموذج X الحقيقي: الصفحة مخفية حتى تجهز، وتمسح ما كُتب قبلها، وحقولها textarea وspan[role=checkbox]
+FORM = """<!doctype html><title>form</title><body style="visibility:hidden"><main><h1>Staying safe on X</h1><form novalidate>
+<label for=e>Your email address</label><input id=e type=email name="a@Form_Email__c">
+<label for=u>Username of the account you are reporting</label><input id=u type=text name="b@Reported_Screen_Name__c">
+<label for=l>Please share the content that might be violating our rules</label><textarea id=l name="c@media-id"></textarea>
+<label for=d>Please provide more details about what\u2019s happening</label><textarea id=d name="d@DescriptionText"></textarea>
+<div><span role=checkbox tabindex=0 aria-checked=false aria-labelledby=k1 id=c1></span><span id=k1>It\u2019s okay to include the content being reported in updates</span></div>
+<div><span role=checkbox tabindex=0 aria-checked=false aria-labelledby=k2 id=c2></span><span id=k2>By checking this box, I confirm that the information provided in this form is accurate.</span></div>
+<button type=submit aria-busy=false>Submit</button></form><div id=out></div></main><script>
+setTimeout(() => {
+  const f = document.querySelector("form"), b = f.querySelector("button"), at = (x) => x.getAttribute("aria-checked") === "true";
+  for (const x of f.elements) if (x.name) x.value = "";
+  for (const c of f.querySelectorAll("[role=checkbox]")) c.onclick = () => c.setAttribute("aria-checked", !at(c));
+  document.body.style.visibility = "visible";
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (![e, u, l].every((x) => x.value) || !at(c2)) return c2.setAttribute("aria-invalid", "true");
+    b.setAttribute("aria-busy", "true");
+    const r = await fetch("/submit", { method: "POST", body: JSON.stringify({ email: e.value, user: u.value, links: l.value.split("\\n"), details: d.value, optional: at(c1) }) });
+    b.setAttribute("aria-busy", "false");
+    out.textContent = r.ok ? "Thank you" : "Something went wrong";
+    if (r.ok) f.reset();
+  };
+}, 1300);
+</script>"""
 
 
 def extension_test(p):
     folder = tempfile.mkdtemp()
     zipfile.ZipFile(ROOT / "dist/extension.zip").extractall(folder)
-    root = next(Path(folder).rglob("manifest.json")).parent
-    ctx = p.chromium.launch_persistent_context(tempfile.mkdtemp(), channel="chromium", headless=True, args=[f"--disable-extensions-except={root}", f"--load-extension={root}"], viewport={"width": 1280, "height": 900})
+    got, broken = [], [True]
+
+    def help_x(r):
+        if r.request.url.endswith("/submit"):
+            if broken and got: broken.pop(); return r.fulfill(status=500, body="")
+            got.append(json.loads(r.request.post_data)); return r.fulfill(json={})
+        r.fulfill(content_type="text/html; charset=utf-8", body=FORM)
+
+    ctx = p.chromium.launch_persistent_context(tempfile.mkdtemp(), channel="chromium", headless=True, args=[f"--disable-extensions-except={folder}", f"--load-extension={folder}"], viewport={"width": 1280, "height": 900})
+    ctx.set_default_timeout(8000)
     ctx.route("**/api.fxtwitter.com/**", fx)
-    ctx.route("https://help.x.com/**", lambda r: r.fulfill(content_type="text/html", body=FORM))
+    ctx.route("https://help.x.com/**", help_x)
     ctx.route("https://x.com/**", lambda r: r.fulfill(content_type="text/html", body='<a data-testid="AppTabBar_Profile_Link" href="/realme">p</a>'))
     pg = ctx.new_page(); login(pg)
     tab(pg, "الإعدادات"); expect(pg.get_by_text("الإضافة متصلة")).to_be_visible(timeout=8000)
@@ -439,19 +471,33 @@ def extension_test(p):
     pg.reload(); expect(pg.get_by_text("@realme")).to_be_visible()
     extract(pg, "alpha", "سريع"); analyzed(pg)
     pg.get_by_role("button", name=re.compile(r"^جهّز البلاغ \(")).click()
-    pg.get_by_role("button", name=re.compile("^إساءة وتحرش")).first.click()
-    pg.locator("#details").fill("وصف تجريبي"); pg.get_by_label(re.compile("راجعت هذه المنشورات")).check()
-    n = len(pg.locator("[data-batch='1'] details a").all())
-    with ctx.expect_page() as info: pg.locator("[data-batch='1']").get_by_role("button", name="افتح النموذج وعبّئه").click()
-    form = info.value; form.wait_for_load_state(); form.wait_for_timeout(900)
-    form.get_by_role("button", name="Next").click()
-    expect(form.locator("#l")).not_to_have_value("", timeout=6000)
-    assert len(form.locator("#l").input_value().split("\n")) == n
-    assert form.locator("#u").input_value() == "@alpha" and form.locator("#d").input_value() == "وصف تجريبي"
-    assert form.locator("#q").input_value() == "", "عُبّئ حقل المستخدم نفسه"
-    assert not form.evaluate("window.SUBMITTED"), "أُرسل النموذج!"
-    form.locator("#d").fill("عدّلت بيدي"); form.wait_for_timeout(1200); assert form.locator("#d").input_value() == "عدّلت بيدي"
-    form.screenshot(path=SHOTS / "form.png")
+    pg.get_by_role("button", name=re.compile("^خطاب الكراهية")).first.click()
+    if (c := pg.get_by_text("ضمّن الكل في هذا البلاغ")).count(): c.click()
+    pg.get_by_label("روابط لكل بلاغ").fill("2")
+    n = pg.locator("[data-batch]").count(); assert n == 2, n
+    links = [a.get_attribute("href") for a in pg.locator("[data-batch] details a").all()]
+    send = pg.get_by_test_id("auto-send"); expect(send).to_be_disabled(); expect(pg.get_by_text("ينقص: تأكيد المراجعة")).to_be_visible()
+    pg.locator("#details").fill("وصف تجريبي"); pg.get_by_label(re.compile("^بريدك")).fill("me@example.com"); pg.get_by_label(re.compile("راجعت هذه المنشورات")).check()
+    pg.screenshot(path=SHOTS / "auto.png", full_page=True)
+    with ctx.expect_page() as info: send.click()
+    form = info.value; bar = form.locator("#xrd-panel")
+    # تبويب تفتحه الإضافة قد يبدأ التحميل قبل أن يعترضه Playwright، فنعيد تحميله ليصل إلى النموذج الوهمي
+    form.wait_for_load_state(); form.reload()
+    expect(bar).to_contain_text("البلاغ التالي بعد", timeout=20000)
+    expect(pg.locator("[data-batch='1']")).to_contain_text("أُرسلت"); expect(pg.locator("[data-batch='2']")).to_contain_text("في الانتظار")
+    # الخادم يرفض الثاني: لا يتكرر وحده، ويظهر السبب في الأداة
+    expect(bar).to_contain_text("رفض X الإرسال", timeout=25000); form.screenshot(path=SHOTS / "form.png"); form.wait_for_timeout(1500); assert len(got) == 1
+    expect(pg.get_by_test_id("queue")).to_contain_text("Something went wrong")
+    pg.screenshot(path=SHOTS / "queue.png", full_page=True)
+    # الطابور يظهر أيضاً إذا فُتحت الأداة من جديد
+    again = ctx.new_page(); again.goto(URL); tab(again, re.compile("^البلاغ")); expect(again.get_by_test_id("queue")).to_contain_text("Something went wrong"); again.close()
+    bar.get_by_role("button", name="أعد المحاولة").click()
+    expect(bar).to_contain_text("انتهى الطابور", timeout=25000); expect(bar).to_contain_text("أُرسل 2")
+    assert [g["user"] for g in got] == ["@alpha"] * 2 and sum((g["links"] for g in got), []) == links, got
+    assert all(g["email"] == "me@example.com" and g["details"] == "وصف تجريبي" and not g["optional"] for g in got), got
+    expect(pg.get_by_test_id("queue")).to_have_count(0); expect(pg.get_by_text("أُرسلت")).to_have_count(2)
+    with form.expect_event("close"): bar.get_by_role("button", name="إغلاق والعودة").click()
+    pg.reload(); tab(pg, "السجل"); expect(pg.get_by_text("نموذج · 2 رابط")).to_have_count(2)
     ctx.close()
 
 
@@ -487,7 +533,7 @@ def main():
                     pg.screenshot(path=SHOTS / f"fail-{failed}.png", full_page=True)
                     if f is t_login: break
             b.close()
-            try: extension_test(p); passed += 1; print("✓ الإضافة: تتصل، وتتعرف على الحساب، وتعبّئ دون إرسال")
+            try: extension_test(p); passed += 1; print("✓ الإضافة: تتصل، وتعبّئ وترسل بلاغين متتابعين، وتتوقف عند الرفض، وتسجّل النتيجة")
             except Exception as e: failed += 1; print(f"✗ الإضافة\n{why(e)}")
     finally:
         server.terminate()

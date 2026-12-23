@@ -1,6 +1,6 @@
 {
   "name": "rauto-report-x-abunoaf",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,6 +9,7 @@
   "scripts": {
     "data": "node scripts/build-data.mjs",
     "extension": "node scripts/pack-extension.mjs",
+    "sign": "npm run extension && node scripts/sign-extension.mjs",
     "dev": "npm run data && npm run extension && vite",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

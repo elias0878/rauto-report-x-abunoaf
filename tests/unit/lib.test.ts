@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fromVx, toPost } from "../../src/lib/api";
 import { parsePostsJson, postsCsv, toHtml, toJson } from "../../src/lib/exports";
 import { fillScript } from "../../src/lib/fillscript";
 import { activeFilters, DEFAULT_FILTERS, filterPosts, findCopies, type FilterContext } from "../../src/lib/filters";
 import { kindOf, mergePosts, parseHandle, parsePostIds } from "../../src/lib/parse";
-import { batches, formUrl, hasPlaceholder, reportCategory, template } from "../../src/lib/report";
+import { batches, formUrl, hasPlaceholder, REPORT_CATEGORIES, reportCategory, template } from "../../src/lib/report";
 import { highlightRegex, normalizeArabic, splitKeywords } from "../../src/lib/text";
 import { post } from "./helper";
 
@@ -108,9 +109,14 @@ describe("البلاغ", () => {
     expect(hasPlaceholder(template(c, "ar", "a"))).toBe(true);
     expect(hasPlaceholder("وصفي")).toBe(false);
   });
-  it("سكربت التعبئة صالح ولا يضغط الإرسال", () => {
+  it("كل إقرار تطلبه الفئات معروف في محرّك التعبئة", () => {
+    const engine = readFileSync(new URL("../../src/fill/fill.js", import.meta.url), "utf8");
+    for (const c of REPORT_CATEGORIES.flatMap((c) => c.consents ?? [])) expect(engine).toMatch(new RegExp(`\\b${c.id}: /`));
+  });
+  it("سكربت الـConsole صالح ويعبّئ فقط", () => {
     const s = fillScript({ username: "a", links: ["https://x.com/a/status/1"], details: 'نص "مقتبس"' });
     expect(() => new Function(s)).not.toThrow();
-    expect(s).not.toMatch(/\.submit\(|requestSubmit/);
+    expect(s).toContain("X.fill(");
+    expect(s).not.toMatch(/X\.submit|requestSubmit/);
   });
 });

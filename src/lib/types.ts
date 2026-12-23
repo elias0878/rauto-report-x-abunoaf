@@ -55,6 +55,29 @@ export interface LogEntry {
   method: "form" | "inapp";
 }
 
+/** بلاغ في طابور الإضافة. sent يُنقل إلى السجل ثم يُحذف من الطابور. */
+export interface ReportJob {
+  id: string;
+  n: number;
+  url: string;
+  title: string;
+  username: string;
+  links: string[];
+  details: string;
+  email: string;
+  name: string;
+  kind: string;
+  consents: string[];
+  mode: "posts" | "account";
+  /** يعبّئ ولا يرسل: إقرار قانوني يرسله المستخدم بنفسه */
+  hold: boolean;
+  categoryId: string;
+  tweetIds: string[];
+  state: "wait" | "sending" | "ask" | "sent" | "skipped";
+  error?: string;
+  at: number;
+}
+
 export interface CaseFile {
   id: string;
   title: string;

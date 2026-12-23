@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { Analysis, CustomTerm } from "../analyzer/engine";
 import { DEFAULT_FILTERS, type Filters } from "../lib/filters";
-import type { AiReview, CaseFile, Cursors, Decision, LogEntry, Post, Profile } from "../lib/types";
+import type { AiReview, CaseFile, Cursors, Decision, LogEntry, Post, Profile, ReportJob } from "../lib/types";
 
 export type Tab = "posts" | "review" | "report" | "cases" | "log" | "settings";
 export const TABS: Tab[] = ["posts", "review", "report", "cases", "log", "settings"];
@@ -23,6 +23,8 @@ export interface Settings {
   ignore: string[];
   /** تعلّم المحلل من قرارات المراجعة */
   learn: boolean;
+  /** ما يكتبه المستخدم عن نفسه في نموذج X */
+  contact: { email: string; name: string };
 }
 export interface XStatus {
   configured: boolean;
@@ -62,6 +64,8 @@ export interface State {
   /** الحساب المفتوح في متصفح المستخدم كما أبلغت عنه الإضافة أو كتبه المستخدم */
   xBrowser: { handle: string; at: number; by: "extension" | "manual" } | null;
   extension: string | null;
+  /** طابور الإضافة، وnull إذا كانت غير مثبتة أو أقدم من 2.1 */
+  jobs: ReportJob[] | null;
   sessionExpired: boolean;
   storageFailed: boolean;
 }
@@ -106,11 +110,12 @@ let state: State = {
   reviews: new Map(),
   cases: [],
   log: Array.isArray(log) ? log : [],
-  settings: { blur: read(BLUR_KEY, true), custom: [], ignore: [], learn: true, ...read<Partial<Settings>>(SETTINGS_KEY, {}) },
+  settings: { blur: read(BLUR_KEY, true), custom: [], ignore: [], learn: true, contact: { email: "", name: "" }, ...read<Partial<Settings>>(SETTINGS_KEY, {}) },
   draft: { categoryId: "", variantId: "", handle: "", details: {} },
   x: null,
   xBrowser: read(XBROWSER_KEY, null),
   extension: null,
+  jobs: null,
   sessionExpired: false,
   storageFailed: false,
 };

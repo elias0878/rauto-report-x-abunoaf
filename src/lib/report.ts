@@ -2,7 +2,7 @@ import type { Post } from "./types";
 
 const FORMS = "https://help.x.com/en/forms/";
 const SAFETY = "safety-and-sensitive-content/";
-export const REPORT_POLICY = "https://help.x.com/en/rules-and-policies/misuse-of-reporting-features";
+export const REPORT_POLICY = "https://help.x.com/en/rules-and-policies/authenticity";
 
 export interface Variant {
   id: string;
@@ -17,11 +17,18 @@ export interface ReportCategory {
   mode: "posts" | "account" | "inapp";
   path: string;
   variants?: Variant[];
-  /** عدد الروابط في كل بلاغ، و0 تعني كل الروابط في بلاغ واحد */
+  /** أقصى عدد روابط يقبله النموذج في كل بلاغ، و0 تعني كل الروابط في بلاغ واحد */
   limit: number;
   limitFixed?: boolean;
   policyEn: string;
   warning?: string;
+  /** النموذج يطلب توقيعاً بالاسم الكامل */
+  signature?: boolean;
+  /** سؤال «نوع المحتوى»: [النص في النموذج، ترجمته] */
+  kinds?: [string, string][];
+  /** إقرارات إلزامية في النموذج، يوافق عليها المستخدم هنا أولاً (المعرّفات في CONSENTS داخل fill.js) */
+  consents?: { id: string; text: string }[];
+  hold?: boolean;
 }
 
 const targets = (form: string): Variant[] => [
@@ -41,6 +48,17 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
     path: `${SAFETY}private-information`,
     variants: [...targets("private-information"), { id: "rep", label: "أنا ممثل مفوّض عن المتضرر", path: `${SAFETY}private-information/auth-to-rep` }],
     limit: 5,
+    signature: true,
+    kinds: [
+      ["Contact Information (such as personal email address or phone number)", "بيانات تواصل (بريد أو هاتف)"],
+      ["Location Information (such as a home address)", "موقع (عنوان المنزل)"],
+      ["Financial Information (such as credit card number)", "بيانات مالية (بطاقة ائتمان)"],
+      ["Identification Information (such as a government-issued ID)", "وثيقة هوية"],
+      ["Medical Information (such as medical records, Biometric scan)", "بيانات طبية"],
+      ["A sexual, nude, or intimate photo/video of me or someone without permission", "صورة أو فيديو حميم دون إذن"],
+      ["A photo/video of me that I do not want on the platform", "صورة أو فيديو لي لا أريد نشره"],
+    ],
+    consents: [{ id: "authorized", text: "البلاغ يخص معلومات شخصية لي، أو لشخص أنا مفوّض بتمثيله." }],
     policyEn: "Private Information",
   },
   { id: "selfharm", title: "إيذاء النفس", desc: "منشورات تشير إلى نية انتحار أو تشجع على إيذاء النفس", mode: "posts", path: `${SAFETY}self-harm`, limit: 5, limitFixed: true, policyEn: "Suicide and Self-Harm", warning: "إن كان هناك خطر وشيك على حياة شخص فاتصل بالطوارئ المحلية فوراً." },
@@ -56,6 +74,8 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
       { id: "rep", label: "أنا ممثل مفوّض", path: `${SAFETY}take-it-down/authorized-rep` },
     ],
     limit: 5,
+    signature: true,
+    consents: [{ id: "nonconsent", text: "أعتقد بحسن نية أن هذه المواد الحميمة نُشرت دون موافقتي، أو دون موافقة من أنا مفوّض بتمثيله." }],
     policyEn: "Non-Consensual Intimate Content",
   },
   { id: "illegal", title: "نشاط غير قانوني", desc: "بيع ممنوعات أو أسلحة، احتيال، وغيرها من السلع والخدمات المنظمة", mode: "posts", path: `${SAFETY}illegal-regulated-behaviors`, limit: 5, policyEn: "Illegal or Regulated Goods and Services" },
@@ -77,7 +97,7 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
   },
   { id: "underage", title: "مستخدم قاصر", desc: "حساب يبدو أن صاحبه دون السن المسموح", mode: "account", path: `${SAFETY}underage-user`, limit: 1, limitFixed: true, policyEn: "Underage Users" },
   { id: "spam", title: "سبام وتلاعب", desc: "منشورات مزعجة أو احتيالية أو حسابات آلية — تُبلّغ من داخل X", mode: "inapp", path: "authenticity/spam", limit: 1, limitFixed: true, policyEn: "Platform Manipulation and Spam" },
-  { id: "copyright", title: "حقوق النشر (DMCA)", desc: "لصاحب الحق أو وكيله فقط: محتواك منشور دون إذن", mode: "posts", path: "ipi/dmca", limit: 0, policyEn: "Copyright", warning: "بلاغ DMCA إقرار قانوني، وقد تُرسل بياناتك إلى صاحب الحساب المُبلَّغ عنه." },
+  { id: "copyright", title: "حقوق النشر (DMCA)", desc: "لصاحب الحق أو وكيله فقط: محتواك منشور دون إذن", mode: "posts", path: "ipi/dmca", limit: 0, hold: true, policyEn: "Copyright", warning: "بلاغ DMCA إقرار قانوني، وقد تُرسل بياناتك إلى صاحب الحساب المُبلَّغ عنه." },
 ];
 export const reportCategory = (id: string) => REPORT_CATEGORIES.find((c) => c.id === id);
 export const formUrl = (c: ReportCategory, variant: string) => FORMS + (c.variants?.find((v) => v.id === variant)?.path ?? c.path);
@@ -93,6 +113,8 @@ export const template = (c: ReportCategory, lang: "ar" | "en", handle: string) =
   lang === "en"
     ? `I am reporting content from @${handle} that I believe violates X's ${c.policyEn} policy.\n\nWhat is happening: [WRITE here what you saw, who is targeted, and since when]`
     : `أبلغ عن محتوى من الحساب @${handle} أرى أنه يخالف سياسة "${c.title}" في X.\n\nما الذي يحدث: [اكتب هنا ما رأيته، ومن المستهدف، ومنذ متى]`;
+/** يحل محله اسم كل حساب عند الإبلاغ عن عدة حسابات بوصف واحد */
+export const ACCOUNT_TOKEN = "{الحساب}";
 export const hasPlaceholder = (text: string) => /\[[^\]]*(اكتب|WRITE)[^\]]*\]/i.test(text);
 
 export function groupByAuthor(posts: Post[]): [string, Post[]][] {

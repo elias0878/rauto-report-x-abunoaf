@@ -1,5 +1,6 @@
 import { Copy, Download, LogOut, Plus, Puzzle, RefreshCw, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import EXT from "../generated/extension.json";
 import * as db from "../lib/db";
 import { copyText, download } from "../lib/exports";
 import { errorText, fileStamp, formatDate } from "../lib/format";
@@ -27,8 +28,8 @@ export function SettingsTab() {
   return (
     <div className="space-y-4">
       <BrowserSession />
-      <XApi />
       <ExtensionSection />
+      <XApi />
       <Rules />
       <BackupSection />
       <AppSession />
@@ -69,23 +70,21 @@ function BrowserSession() {
             <button type="button" className="btn btn-primary" onClick={openXLogin}>
               تسجيل الدخول إلى X
             </button>
-            {!extension && (
-              <form
-                className="flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const handle = parseHandle(name);
-                  if (!handle) return toast("اسم الحساب غير صالح", false);
-                  set({ xBrowser: { handle, at: Date.now(), by: "manual" } });
-                  setName("");
-                }}
-              >
-                <input className="field" dir="ltr" value={name} onChange={(e) => setName(e.target.value)} placeholder="@username" aria-label="اسم حسابك في X" />
-                <button type="submit" className="btn shrink-0" disabled={!name.trim()}>
-                  حفظ
-                </button>
-              </form>
-            )}
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const handle = parseHandle(name);
+                if (!handle) return toast("اسم الحساب غير صالح", false);
+                set({ xBrowser: { handle, at: Date.now(), by: "manual" } });
+                setName("");
+              }}
+            >
+              <input className="field" dir="ltr" value={name} onChange={(e) => setName(e.target.value)} placeholder="@username" aria-label="اسم حسابك في X" />
+              <button type="submit" className="btn shrink-0" disabled={!name.trim()}>
+                حفظ
+              </button>
+            </form>
           </div>
           {!extension && <p className="text-xs text-slate-400">بعد تثبيت الإضافة تتعرف الأداة على الحساب المفتوح تلقائياً.</p>}
         </>
@@ -209,23 +208,55 @@ function XApi() {
 
 function ExtensionSection() {
   const version = useStore((s) => s.extension);
+  const old = version && version !== EXT.version;
+  const [firefox, setFirefox] = useState(() => navigator.userAgent.includes("Firefox"));
+  const mobile = navigator.userAgent.includes("Android");
   return (
-    <Section title="إضافة تعبئة النماذج">
-      {version ? (
-        <Note tone="success">الإضافة متصلة (الإصدار {version}). في تبويب البلاغ اضغط «افتح النموذج وعبّئه».</Note>
-      ) : (
+    <Section title="إضافة تعبئة النماذج وإرسالها">
+      {version && !old && <Note tone="success">الإضافة متصلة (الإصدار {version}). في تبويب البلاغ اضغط «عبّئ وأرسل».</Note>}
+      {old && <Note tone="warning">المثبت هو الإصدار {version}. ثبّت الإصدار {EXT.version} من هنا، ثم أعد تحميل الصفحة.</Note>}
+      {!version && <p className="text-sm leading-7 text-slate-400">تعبّئ نماذج البلاغ في help.x.com بما راجعته هنا وترسلها واحداً بعد الآخر، وتسجّل ما أُرسل.</p>}
+      {(!version || old) && (
         <>
-          <p className="text-sm leading-7 text-slate-400">تملأ نموذج البلاغ في help.x.com بالروابط واسم الحساب والوصف، وتضيف «أضف المنشور إلى مكتب البلاغات» إلى الزر الأيمن في X. لا ترسل أي بلاغ.</p>
-          <a className="btn btn-primary" href="/extension.zip" download>
-            <Puzzle size={15} /> تنزيل الإضافة
+          <div className="flex gap-2">
+            <button type="button" aria-pressed={firefox} className={`chip ${firefox ? "chip-on" : ""}`} onClick={() => setFirefox(true)}>
+              Firefox (جوال وكمبيوتر)
+            </button>
+            <button type="button" aria-pressed={!firefox} className={`chip ${firefox ? "" : "chip-on"}`} onClick={() => setFirefox(false)}>
+              Chrome وEdge وBrave
+            </button>
+          </div>
+          <a className="btn btn-primary" href={firefox ? "/extension.xpi" : "/extension.zip"} download={firefox ? (EXT.signed && !mobile ? undefined : `xrd-${EXT.version}.xpi`) : true}>
+            <Puzzle size={15} /> تنزيل الإضافة {firefox ? "(XPI)" : "(ZIP)"}
           </a>
-          <ol className="list-inside list-decimal text-sm leading-7 text-slate-400">
-            <li>فك ضغط الملف في مجلد ثابت.</li>
-            <li>
-              افتح <code dir="ltr">chrome://extensions</code> وفعّل «وضع المطوّر».
-            </li>
-            <li>اضغط «تحميل إضافة غير مضغوطة» واختر المجلد، ثم أعد تحميل هذه الصفحة.</li>
-          </ol>
+          {firefox ? (
+            <ol className="list-inside list-decimal text-sm leading-7 text-slate-400">
+              {!EXT.signed && (
+                <li>
+                  وقّع الملف مرة واحدة، لأن Firefox لا يثبّت غير الموقّع: ارفعه في{" "}
+                  <a className="text-sky-300 underline" href="https://addons.mozilla.org/developers/addon/submit/distribution" target="_blank" rel="noopener noreferrer">
+                    موقع Mozilla
+                  </a>{" "}
+                  واختر «On your own»، ثم نزّل النسخة الموقّعة.
+                </li>
+              )}
+              <li>
+                <b className={mobile ? "text-slate-200" : ""}>على الجوال:</b> الإعدادات، ثم «حول Firefox»، واضغط الشعار 5 مرات. ارجع إلى الإعدادات واختر «تثبيت إضافة من ملف».
+              </li>
+              <li>
+                <b>على الكمبيوتر:</b> افتح <code dir="ltr">about:addons</code>، ثم الترس، ثم «تثبيت إضافة من ملف».
+              </li>
+              <li>اقبل الأذونات، ثم أعد تحميل هذه الصفحة.</li>
+            </ol>
+          ) : (
+            <ol className="list-inside list-decimal text-sm leading-7 text-slate-400">
+              <li>فك ضغط الملف في مجلد ثابت.</li>
+              <li>
+                افتح <code dir="ltr">chrome://extensions</code> وفعّل «وضع المطوّر».
+              </li>
+              <li>اضغط «تحميل إضافة غير مضغوطة» واختر المجلد، ثم أعد تحميل هذه الصفحة.</li>
+            </ol>
+          )}
         </>
       )}
     </Section>

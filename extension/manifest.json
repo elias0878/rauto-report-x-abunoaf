@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "مكتب بلاغات X — تعبئة النماذج",
+  "name": "مكتب بلاغات X — إرسال النماذج",
   "short_name": "بلاغات X",
-  "version": "2.0.0",
-  "description": "تعبّئ نموذج البلاغ في help.x.com بالروابط التي جهّزتها في الأداة. لا ترسل البلاغ أبداً: الإرسال بيدك.",
+  "version": "2.1.0",
+  "description": "تعبّئ نماذج البلاغ في help.x.com بما راجعته في الأداة، وترسلها واحداً بعد الآخر.",
   "permissions": ["storage", "contextMenus"],
   "icons": { "192": "icon.png" },
   "background": { "service_worker": "background.js" },
   "content_scripts": [
-    { "matches": ["https://rauto-report-x-abunoaf.vercel.app/*", "http://localhost/*"], "js": ["bridge.js"], "run_at": "document_start" },
-    { "matches": ["https://help.x.com/*"], "js": ["fill.js", "form.js"], "run_at": "document_idle" },
-    { "matches": ["https://x.com/*"], "js": ["account.js"], "run_at": "document_idle" }
+    { "matches": ["https://rauto-report-x-abunoaf.vercel.app/*", "http://localhost/*"], "js": ["store.js", "bridge.js"], "run_at": "document_start" },
+    { "matches": ["https://help.x.com/*"], "js": ["store.js", "fill.js", "form.js"], "run_at": "document_idle" },
+    { "matches": ["https://x.com/*"], "js": ["store.js", "account.js"], "run_at": "document_idle" }
   ]
 }

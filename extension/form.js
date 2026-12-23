@@ -1,34 +1,205 @@
-// ينتظر ظهور حقول النموذج (تظهر بعد الإجابة عن الأسئلة الأولى)، ثم يعبّئها مرة واحدة لكل دفعة.
-const LIFETIME = 2 * 60 * 60 * 1000;
-let filled = "";
-let tried = "";
-let timer;
+// ينفّذ طابور البلاغات في تبويب واحد: يعبّئ، ويرسل، ويسجّل النتيجة، وينتقل إلى التالي.
+// كل بلاغ محفوظ في مفتاح مستقل (job:<id>)، فلا تتعارض كتابة الأداة مع كتابة هذا التبويب.
+const X = xrdEngine();
+const GAP = 6;
+const OPEN = ["wait", "sending", "ask"];
 
-const hasLinkField = () =>
-  [...document.querySelectorAll("textarea, input[type=url], input[type=text]")].some(
-    (el) => el.getClientRects().length && !el.disabled && /url|link|post|رابط|روابط/i.test([el.name, el.id, el.placeholder, el.getAttribute("aria-label"), ...[...(el.labels ?? [])].map((l) => l.textContent), el.closest("div,fieldset")?.textContent].join(" ")),
-  );
-
-// بصمة الحقول الظاهرة: لا نعيد المحاولة إلا إذا ظهر حقل جديد، فلا تتكرر التعبئة بسبب تغييراتنا نحن
-const signature = () => [...document.querySelectorAll("textarea, input")].filter((el) => el.type !== "hidden" && el.getClientRects().length).length;
-
-async function check() {
-  const { batch } = await chrome.storage.local.get("batch");
-  if (!batch || Date.now() - batch.at > LIFETIME || !/\/forms/.test(location.pathname)) return;
-  const id = `${location.pathname}:${batch.at}`;
-  if (filled === id || !hasLinkField()) return;
-  const attempt = `${id}:${signature()}`;
-  if (tried === attempt) return;
-  tried = attempt;
-  const { links } = await xrdFill({ ...batch, auto: true });
-  if (links) filled = id;
-}
-const later = () => {
-  clearTimeout(timer);
-  timer = setTimeout(check, 400);
+// الأداة تفتح النموذج بعلامة ‎#xrd‎، فلا يعمل الطابور إلا في التبويب الذي فتحته
+let me = sessionStorage.getItem("xrd-tab");
+const claimed = location.hash.startsWith("#xrd");
+if (claimed && !me) sessionStorage.setItem("xrd-tab", (me = crypto.randomUUID()));
+const tally = JSON.parse(sessionStorage.getItem("xrd-tally") ?? '{"sent":0,"skipped":0}');
+const count = (k) => {
+  tally[k]++;
+  sessionStorage.setItem("xrd-tally", JSON.stringify(tally));
 };
-new MutationObserver((list) => {
-  if (list.some((m) => !document.getElementById("xrd-panel")?.contains(m.target))) later();
-}).observe(document.documentElement, { childList: true, subtree: true });
-chrome.storage.onChanged.addListener((c) => c.batch && later());
-later();
+
+let used = false; // أُرسل من هذه الصفحة أو تُخطّي فيها بلاغ، فيلزم تحميلها من جديد
+let paused = false;
+let title = "";
+const forever = () => new Promise(() => {});
+const pathOf = (url) => new URL(url).pathname.replace(/\/$/, "");
+const here = () => location.pathname.replace(/\/$/, "");
+
+const jobs = async () => Object.entries(await store.get(null)).filter(([k]) => k.startsWith("job:")).map(([, j]) => j).sort((a, b) => a.n - b.n);
+const read = async (id) => (await store.get(`job:${id}`))[`job:${id}`];
+async function save(job, patch) {
+  if (!(await read(job.id))) return false; // أُلغي من الأداة
+  await store.set({ [`job:${job.id}`]: Object.assign(job, { error: "", at: Date.now(), by: me }, patch) });
+  return true;
+}
+const mine = async () => (await store.get("runner")).runner === me;
+
+const stop = ["إيقاف مؤقت", () => { paused = true; X.panel({ title, text: "أوقفت الإرسال. لن يُرسل شيء حتى تستأنف.", tone: "warn", buttons: [["استئناف", () => { paused = false; say("أتابع…"); }, true]] }); }];
+const say = (text, extra = {}) => paused || X.panel({ title, text, buttons: [stop], ...extra });
+const gate = async () => { while (paused) await X.sleep(200); };
+
+/** يسأل المستخدم وينتظر جوابه من اللوحة، أو تغيّر حالة البلاغ من الأداة أو من تبويب آخر. */
+async function ask(job, text, options, lines = []) {
+  await save(job, { state: "ask", error: [text, ...lines].join(" ") });
+  let answer;
+  X.panel({ title, text, lines, tone: "warn", buttons: options.map(([label, value], i) => [label, () => (answer = value), i === 0]) });
+  while (!answer) {
+    await X.sleep(300);
+    const now = await read(job.id);
+    if (!now) return "gone";
+    if (now.state !== "ask") return now.state === "sent" ? "sent-elsewhere" : "changed";
+  }
+  return answer;
+}
+const SKIP = ["تخطَّ هذا البلاغ", "skip"];
+
+async function finish(job, state, error = "") {
+  used = true;
+  await save(job, { state, error });
+  count(state === "sent" ? "sent" : "skipped");
+}
+
+async function emailStep(job) {
+  // إذا كنت مسجّلاً في X يضع بريدك بنفسه، ولا يطلب رمزاً
+  for (let i = 0; i < 10 && X.email() && !X.email().el.value; i++) await X.sleep(250);
+  let mail = X.email();
+  if (!mail) return "ok";
+  if (!mail.el.value && job.email) X.setText(mail.el, job.email);
+  while (!X.email()?.el.value.includes("@")) {
+    const a = await ask(job, "اكتب بريدك في خانة البريد، ثم تابع.", [["متابعة", "go"], SKIP]);
+    if (a !== "go") return a;
+  }
+  await X.sleep(300);
+  mail = X.email();
+  if (!mail.send || mail.verified || mail.el.readOnly) return "ok";
+  mail.send.click();
+  await save(job, { state: "ask", error: "ينتظر رمز التحقق من البريد" });
+  X.panel({ title, tone: "warn", text: `أرسل X رمزاً إلى ${mail.el.value}. اكتبه في خانة Verification code وسأكمل وحدي.`, lines: ["لتجنب الرمز في كل بلاغ: سجّل الدخول إلى X بحساب بريده مؤكد."], buttons: [stop] });
+  mail.el.scrollIntoView({ block: "center" });
+  for (let tried = ""; ; ) {
+    await X.sleep(300);
+    mail = X.email();
+    if (mail?.verified) return "ok";
+    if (!(await read(job.id))) return "gone";
+    if (!mail) continue;
+    const code = mail.code?.value.trim() ?? "";
+    if (/^\d{6}$/.test(code) && code !== tried && mail.verify && !mail.verify.disabled) {
+      tried = code;
+      mail.verify.click();
+    }
+  }
+}
+
+async function work(job) {
+  if (job.state === "sending") {
+    // انقطع الإرسال قبل قراءة النتيجة: إما انتقلت الصفحة إلى الشكر، أو لا نعلم
+    if (here() !== job.path || X.thanked()) return finish(job, "sent");
+    for (let i = 0; job.by !== me && i < 90; i++) {
+      say("تبويب آخر يرسل هذا البلاغ الآن. أنتظر نتيجته…");
+      await X.sleep(1000);
+      if ((await read(job.id))?.state !== "sending") return;
+    }
+    const a = await ask(job, "انقطع الإرسال ولم أعرف النتيجة. هل ظهرت رسالة شكر من X أو وصلك بريد منه؟", [["نعم، وصل", "sent"], ["لا، أعد الإرسال", "retry"], SKIP]);
+    if (a === "sent" || a === "skip") return finish(job, a === "sent" ? "sent" : "skipped", a === "skip" ? "تخطيته" : "");
+    if (a !== "retry") return;
+  }
+
+  const moved = `xrd-moved:${job.id}`;
+  if (used || (here() !== pathOf(job.url) && !sessionStorage.getItem(moved))) {
+    sessionStorage.setItem(moved, "1");
+    say("أفتح النموذج…");
+    if (here() === pathOf(job.url)) location.reload();
+    else location.assign(job.url);
+    return forever();
+  }
+
+  say("أنتظر ظهور النموذج…");
+  for (let i = 0; !X.ready(); i++) {
+    if (i === 24) X.panel({ title, tone: "warn", text: "لم تظهر الحقول بعد. إن ظهر تحقق أمان أو طلب تسجيل دخول أو سؤال في أول الصفحة فأجب عنه، وسأكمل وحدي.", buttons: [stop, [SKIP[0], () => (i = -1e9)]] });
+    if (i < -1e8) return finish(job, "skipped", "لم يظهر النموذج");
+    await X.sleep(250);
+    if (i % 8 === 0 && !(await read(job.id))) return;
+  }
+
+  for (let round = 0, soft = 0; ; round++) {
+    say("أعبّئ الحقول…");
+    const done = await X.fill(job, round > 0 && soft === 0);
+    let a = await emailStep(job);
+    if (a === "ok" && job.mode === "posts" && !done.links) a = await ask(job, "لم أجد خانة الروابط. ألصقها بنفسك ثم تابع.", [["متابعة", "go"], SKIP], job.links);
+    if (a === "ok" && job.hold) a = await ask(job, "عُبّئت الحقول. هذا البلاغ إقرار قانوني، فراجعه وأرسله بنفسك ثم أكّد هنا.", [["أرسلته", "sent"], SKIP]);
+    if (a === "sent") return finish(job, "sent");
+    if (a === "skip") return finish(job, "skipped", "تخطيته");
+    if (a === "gone" || a === "changed" || a === "sent-elsewhere") return void (used = true);
+
+    await gate();
+    if (!(await mine())) return;
+    if (!(await save(job, { state: "sending", path: here() }))) return void (used = true);
+    say("أرسل البلاغ…", { buttons: [] });
+    let slow = false;
+    const result = await X.submit(() => {
+      if (!slow) X.panel({ title, tone: "warn", text: "ما زلت أنتظر X. إن ظهر تحقق أمان داخل النموذج فأكمله، وسأتابع." });
+      slow = true;
+    });
+    if (result.state === "sent") return finish(job, "sent");
+    if (result.state === "early" && soft < 20) {
+      soft++;
+      await save(job, { state: "wait" });
+      await X.sleep(700);
+      continue;
+    }
+    soft = 0;
+    let next;
+    if (result.state === "invalid") {
+      if (round === 0) {
+        await save(job, { state: "wait" });
+        continue;
+      }
+      result.errors[0]?.el.scrollIntoView({ block: "center" });
+      next = await ask(job, "يحتاج X إلى إجابات منك. أكملها في الصفحة ثم اضغط متابعة.", [["متابعة الإرسال", "go"], SKIP], result.errors.map((e) => `• ${e.label}${e.message ? `: ${e.message}` : ""}`));
+    } else if (result.state === "refused") next = await ask(job, "رفض X الإرسال. توقفت حتى لا أكرر الطلب.", [["أعد المحاولة", "go"], SKIP], [result.message]);
+    else next = await ask(job, "لم تصل نتيجة من X. هل ظهرت رسالة شكر؟", [["نعم، وصل", "sent"], ["لا، أعد الإرسال", "go"], SKIP]);
+    if (next === "sent") return finish(job, "sent");
+    if (next === "skip") return finish(job, "skipped", result.message || "تخطيته");
+    if (next !== "go") return void (used = true);
+  }
+}
+
+// تتوقف الصفحة إذا انطفأت شاشة الجوال، فنبقيها مضاءة ما دام في الطابور بلاغ
+let lock;
+async function awake(on) {
+  try {
+    if (!on) lock = void (await lock?.release());
+    else if (!document.hidden && (!lock || lock.released)) lock = await navigator.wakeLock.request("screen");
+  } catch {}
+}
+
+async function run() {
+  if (claimed) await store.set({ runner: me });
+  for (let idle = 0; ; ) {
+    if (!(await mine())) return X.panel({ text: "انتقل الإرسال إلى تبويب آخر. يمكنك إغلاق هذا التبويب." });
+    const open = (await jobs()).filter((j) => OPEN.includes(j.state));
+    const done = tally.sent + tally.skipped;
+    await awake(open.length > 0);
+    if (!open.length) {
+      // قد يُحمَّل النموذج قبل أن تصل البلاغات من الأداة، وقد تُضاف بلاغات بعد الانتهاء
+      if (++idle === 8 && done)
+        X.panel({
+          title: "انتهى الطابور",
+          tone: tally.skipped ? "warn" : "good",
+          text: `أُرسل ${tally.sent}${tally.skipped ? ` · تُخطي ${tally.skipped}` : ""}. النتائج في سجل الأداة.`,
+          buttons: [["إغلاق والعودة", () => api.runtime.sendMessage({ type: "close" }), true]],
+        });
+      await X.sleep(500);
+      continue;
+    }
+    idle = 0;
+    const job = open[0];
+    title = `${done + 1} من ${done + open.length} · ${job.title}`;
+    if (used) {
+      for (let s = GAP; s > 0; s--) {
+        await gate();
+        say(`${tally.sent ? `أُرسل ${tally.sent}. ` : ""}البلاغ التالي بعد ${s} ث`, { tone: "good" });
+        await X.sleep(1000);
+      }
+      await gate();
+    }
+    await work(job);
+  }
+}
+if (me) run();

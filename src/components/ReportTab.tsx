@@ -1,19 +1,20 @@
-import { ArrowRight, Check, Clipboard, ExternalLink, SkipForward, Undo2, Zap } from "lucide-react";
+import { ArrowRight, Check, Clipboard, ExternalLink, Send, SkipForward, Undo2 } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { copyText } from "../lib/exports";
 import { fillScript } from "../lib/fillscript";
-import { formatDate } from "../lib/format";
+import { formatDate, newId } from "../lib/format";
 import { parseHandle } from "../lib/parse";
-import { batches, formUrl, groupByAuthor, hasPlaceholder, REPORT_CATEGORIES, REPORT_POLICY, reportCategory, template } from "../lib/report";
-import type { Post } from "../lib/types";
+import { ACCOUNT_TOKEN, batches, formUrl, groupByAuthor, hasPlaceholder, REPORT_CATEGORIES, REPORT_POLICY, reportCategory, template } from "../lib/report";
+import type { Post, ReportJob } from "../lib/types";
 import { addLog, removeLog, suggestedCategory } from "../state/actions";
-import { sendBatch } from "../state/extension";
+import { openRunner, removeJobs, sendJobs, updateJob } from "../state/extension";
 import { go, set, useStore, type ReportDraft } from "../state/store";
 import { toast } from "../state/toast";
 import { useReported, useSelectedPosts } from "./hooks";
 import { Empty, Handle, Note } from "./ui";
 
 const copy = async (text: string, ok: string) => ((await copyText(text)) ? toast(ok) : toast("تعذّر النسخ. انسخ يدوياً من «عرض الروابط».", false));
+const ALL = "*";
 const patch = (p: Partial<ReportDraft>) => set((s) => ({ draft: { ...s.draft, ...p } }));
 
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
@@ -33,6 +34,8 @@ export function ReportTab() {
   const log = useStore((s) => s.log);
   const profile = useStore((s) => s.profile);
   const extension = useStore((s) => s.extension);
+  const jobs = useStore((s) => s.jobs);
+  const contact = useStore((s) => s.settings.contact);
   const reported = useReported();
   const [manual, setManual] = useState("");
   const [via, setVia] = useState<"form" | "inapp">("form");
@@ -41,6 +44,7 @@ export function ReportTab() {
   const [agreed, setAgreed] = useState("");
   const [sent, setSent] = useState<Record<string, string>>({});
   const [allPosts, setAllPosts] = useState(false);
+  const [kind, setKind] = useState("");
   // ما أُبلغ عنه أثناء هذه الجلسة يبقى ظاهراً في دفعته، ولا يُستبعد إلا ما سبقها
   const [before, setBefore] = useState(() => new Set(reported));
   const rebase = () => setBefore(new Set(reported));
@@ -58,9 +62,10 @@ export function ReportTab() {
   const handles = groups.map(([h]) => h);
   if (category?.mode === "account" && profile && !handles.some((h) => h.toLowerCase() === profile.handle.toLowerCase())) handles.push(profile.handle);
   const typed = category?.mode === "account" && manual.trim() ? parseHandle(manual) : null;
-  const handle = typed || (handles.includes(draft.handle) ? draft.handle : (handles[0] ?? ""));
+  const all = draft.handle === ALL && category?.mode !== "account" && groups.length > 1;
+  const handle = typed || (all || handles.includes(draft.handle) ? draft.handle : (handles[0] ?? ""));
 
-  const mine = useMemo(() => [...(groups.find(([h]) => h === handle)?.[1] ?? [])].sort((a, b) => a.createdAt - b.createdAt), [groups, handle]);
+  const mine = useMemo(() => [...(all ? selected : (groups.find(([h]) => h === handle)?.[1] ?? []))].sort((a, b) => a.createdAt - b.createdAt), [groups, handle, all, selected]);
   // إذا ناسبت منشورات الحساب فئات مختلفة نضع في هذا البلاغ ما يخص فئته فقط
   const matching = category ? mine.filter((p) => (suggestedCategory(p.id) ?? category.id) === category.id) : mine;
   const scoped = allPosts || !matching.length ? mine : matching;
@@ -69,8 +74,12 @@ export function ReportTab() {
 
   const size = !category ? 0 : category.limitFixed || category.limit === 0 ? category.limit : (limit ?? category.limit);
   const mode = category?.mode === "inapp" ? "inapp" : category?.mode === "account" ? "form" : via;
-  const parts: { links: string[]; ids: string[] }[] =
-    !category || !handle ? [] : category.mode === "account" ? [{ links: [`https://x.com/${handle}`], ids: [] }] : batches(eligible, size).map((b) => ({ links: b.map((p) => p.url), ids: b.map((p) => p.id) }));
+  const parts: Part[] =
+    !category || !handle
+      ? []
+      : category.mode === "account"
+        ? [{ handle, links: [`https://x.com/${handle}`], ids: [] }]
+        : groupByAuthor(eligible).flatMap(([h, posts]) => batches(posts, size).map((b) => ({ handle: h, links: b.map((p) => p.url), ids: b.map((p) => p.id) })));
 
   const key = `${draft.categoryId}:${handle}`;
   const details = draft.details[key] ?? "";
@@ -82,12 +91,49 @@ export function ReportTab() {
   const variant = category?.variants?.find((v) => v.id === draft.variantId) ?? category?.variants?.[0];
   const url = category ? formUrl(category, variant?.id ?? "") : "";
 
+  const partId = (b: Part) => `${draft.categoryId}:${b.handle}:${b.links.join()}`;
+  const isDone = (b: Part) => log.some((e) => e.id === sent[partId(b)]);
+  const jobOf = (b: Part) => jobs?.find((j) => (b.ids.length ? j.tweetIds.some((id) => b.ids.includes(id)) : j.categoryId === draft.categoryId && j.username === b.handle));
+  const textFor = (h: string) => (unfinished ? "" : details.trim().replaceAll(ACCOUNT_TOKEN, h));
+  const waiting = parts.filter((b) => !isDone(b) && !jobOf(b));
+  const missing = [!ready && "تأكيد المراجعة", unfinished && "إكمال الوصف", category?.kinds && !kind && "نوع المعلومات", category?.signature && !contact.name.trim() && "اسمك الكامل"].filter(Boolean).join("، ");
+  const setContact = (c: Partial<typeof contact>) => set((s) => ({ settings: { ...s.settings, contact: { ...s.settings.contact, ...c } } }));
+  const autoSend = (list: Part[]) => {
+    if (!category || missing || !list.length) return;
+    const now = Date.now();
+    const made = list.map(
+      (b, i): ReportJob => ({
+        id: newId(),
+        n: now * 1000 + i,
+        url,
+        // علامتا العزل تحفظان ترتيب ‎@‎ داخل النص العربي
+        title: `${category.title} · \u2066@${b.handle}\u2069${b.ids.length ? ` · ${b.ids.length} رابط` : ""}`,
+        username: b.handle,
+        links: b.links,
+        details: textFor(b.handle),
+        email: contact.email.trim(),
+        name: contact.name.trim(),
+        kind,
+        consents: ["accurate", ...(category.consents ?? []).map((c) => c.id)],
+        mode: category.mode === "account" ? "account" : "posts",
+        hold: !!category.hold,
+        categoryId: category.id,
+        tweetIds: b.ids,
+        state: "wait",
+        at: now,
+      }),
+    );
+    setSent((s) => ({ ...s, ...Object.fromEntries(list.map((b, i) => [partId(b), made[i]!.id])) }));
+    sendJobs(made);
+  };
+
   const pickCategory = (id: string) => {
     if (id === draft.categoryId) return;
     patch({ categoryId: id, variantId: "" });
     setLimit(null);
     setVia("form");
     setAllPosts(false);
+    setKind("");
     rebase();
   };
   const pickVia = (v: "form" | "inapp") => {
@@ -105,6 +151,8 @@ export function ReportTab() {
           {selected.length} منشور محدد من {groups.length} حساب
         </p>
       </div>
+
+      {!!jobs?.length && <Queue jobs={jobs} />}
 
       <Step n={1} title="ما نوع المخالفة؟">
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -143,6 +191,20 @@ export function ReportTab() {
                     <bdi dir="ltr">@{h}</bdi> <span className="opacity-70">{groups.find(([x]) => x === h)?.[1].length ?? 0}</span>
                   </button>
                 ))}
+                {groups.length > 1 && category.mode !== "account" && (
+                  <button
+                    type="button"
+                    aria-pressed={all}
+                    className={`chip ${all ? "chip-on" : ""}`}
+                    onClick={() => {
+                      if (!all) rebase();
+                      patch({ handle: ALL });
+                      setAllPosts(false);
+                    }}
+                  >
+                    كل الحسابات ({groups.length})
+                  </button>
+                )}
               </div>
             )}
             {category.mode === "account" && (
@@ -183,11 +245,11 @@ export function ReportTab() {
                           <input
                             type="number"
                             min={1}
-                            max={1000}
+                            max={category.limit}
                             className="field w-20 py-1"
                             value={size}
                             onChange={(e) => {
-                              setLimit(Math.min(1000, Math.max(1, Math.floor(Number(e.target.value)) || 1)));
+                              setLimit(Math.min(category.limit, Math.max(1, Math.floor(Number(e.target.value)) || 1)));
                               rebase();
                             }}
                           />
@@ -216,21 +278,35 @@ export function ReportTab() {
                         <label htmlFor="details" className="text-xs text-slate-400">
                           وصف ما يحدث (بكلماتك)
                         </label>
-                        <button type="button" className="btn btn-sm ms-auto" onClick={() => setDetails(template(category, "ar", handle))}>
+                        <button type="button" className="btn btn-sm ms-auto" onClick={() => setDetails(template(category, "ar", all ? ACCOUNT_TOKEN : handle))}>
                           قالب عربي
                         </button>
-                        <button type="button" className="btn btn-sm" onClick={() => setDetails(template(category, "en", handle))}>
+                        <button type="button" className="btn btn-sm" onClick={() => setDetails(template(category, "en", all ? ACCOUNT_TOKEN : handle))}>
                           English template
                         </button>
                       </div>
                       <textarea id="details" dir="auto" className="field min-h-28" value={details} onChange={(e) => setDetails(e.target.value)} />
+                      {all && <p className="mt-1 text-xs text-slate-400">الوصف نفسه يُرسل لكل حساب، ويحل اسم الحساب محل {ACCOUNT_TOKEN}.</p>}
                       {unfinished && <p className="mt-1 text-xs text-amber-300">استبدل النص بين القوسين [ ] بوصفك، وإلا فلن يُنسخ الوصف.</p>}
                     </div>
+                  )}
+                  {mode === "form" && category.kinds && (
+                    <label className="block max-w-sm">
+                      <span className="label">نوع المعلومات المنشورة (سؤال إلزامي في النموذج)</span>
+                      <select className="field" value={kind} onChange={(e) => setKind(e.target.value)}>
+                        <option value="">اختر</option>
+                        {category.kinds.map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   )}
                   <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-sm leading-6">
                     <input type="checkbox" className="mt-1 size-4 accent-sky-500" checked={ready} onChange={(e) => setAgreed(e.target.checked ? token : "")} />
                     <span>
-                      راجعت {category.mode === "account" ? "هذا الحساب" : "هذه المنشورات"}، وأرى بصدق أنها تخالف القاعدة المختارة.{" "}
+                      راجعت {category.mode === "account" ? "هذا الحساب" : "هذه المنشورات"}، وأرى بصدق أنها تخالف القاعدة المختارة، وما أكتبه في البلاغ صحيح.{category.consents?.map((c) => ` ${c.text}`)}{" "}
                       <a className="text-sky-300 underline" href={REPORT_POLICY} target="_blank" rel="noopener noreferrer">
                         سياسة X تعاقب البلاغات الكاذبة أو المكررة
                       </a>
@@ -239,35 +315,65 @@ export function ReportTab() {
                 </div>
               </Step>
 
-              <Step n={4} title={mode === "inapp" ? "الإبلاغ السريع من داخل X" : `أرسل البلاغ (${parts.length} دفعة)`}>
+              <Step n={4} title={mode === "inapp" ? "الإبلاغ السريع من داخل X" : `أرسل البلاغات (${parts.length})`}>
                 {mode === "inapp" ? (
-                  <InAppReporter key={`${key}:${again}:${allPosts}`} posts={eligible} enabled={ready} onDone={(p) => addLog({ categoryId: category.id, handle, tweetIds: [p.id], links: [p.url], method: "inapp" })} />
+                  <InAppReporter key={`${key}:${again}:${allPosts}`} posts={eligible} enabled={ready} onDone={(p) => addLog({ categoryId: category.id, handle: p.author.handle, tweetIds: [p.id], links: [p.url], method: "inapp" })} />
                 ) : (
                   <div className="space-y-3">
-                    {extension ? (
-                      <Note tone="success">الإضافة متصلة. افتح النموذج وأجب عن أسئلته الأولى، وستُعبّأ الروابط واسم الحساب والوصف عند ظهور حقولها. الإرسال بيدك.</Note>
-                    ) : (
-                      <Note tone="info">
-                        انسخ الروابط، ثم افتح النموذج، ثم الصقها في مربع المحتوى. لتعبئة تلقائية على الكمبيوتر{" "}
-                        <button type="button" className="font-bold text-sky-300 underline" onClick={() => go("settings")}>
-                          ثبّت الإضافة
+                    {jobs ? (
+                      <div className="space-y-3 rounded-xl border border-sky-500/40 bg-sky-500/5 p-3">
+                        <p className="text-sm leading-7">{category.hold ? "تفتح الإضافة النموذج وتعبّئه، وترسله أنت لأنه إقرار قانوني." : "تفتح الإضافة تبويباً واحداً، وتعبّئ كل بلاغ وترسله، ثم تنتقل إلى التالي. ما يُرسل يُسجَّل هنا وحده."}</p>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <label className="block">
+                            <span className="label">بريدك (يُستخدم إذا لم يضعه X بنفسه)</span>
+                            <input className="field" dir="ltr" type="email" value={contact.email} onChange={(e) => setContact({ email: e.target.value })} placeholder="name@example.com" autoComplete="email" />
+                          </label>
+                          {category.signature && (
+                            <label className="block">
+                              <span className="label">اسمك الكامل (توقيع النموذج)</span>
+                              <input className="field" dir="auto" value={contact.name} onChange={(e) => setContact({ name: e.target.value })} autoComplete="name" />
+                            </label>
+                          )}
+                        </div>
+                        <button type="button" className="btn btn-primary w-full sm:w-auto" disabled={!!missing || !waiting.length} onClick={() => autoSend(waiting)} data-testid="auto-send">
+                          <Send size={15} /> {category.hold ? "افتح النموذج وعبّئه" : waiting.length > 1 ? `عبّئ وأرسل ${reports(waiting.length)}` : "عبّئ وأرسل البلاغ"}
                         </button>
-                        ، أو الصق «سكربت التعبئة» في Console داخل صفحة النموذج.
+                        {missing && <p className="text-xs text-amber-300">ينقص: {missing}.</p>}
+                        <p className="text-xs leading-6 text-slate-400">
+                          سجّل الدخول إلى X بحساب بريده مؤكد حتى لا يطلب رمزاً لكل بلاغ. تسمح{" "}
+                          <a className="text-sky-300 underline" href={REPORT_POLICY} target="_blank" rel="noopener noreferrer">
+                            سياسة X
+                          </a>{" "}
+                          بالبلاغ اليدوي بحسن نية، وتشترط موافقتها المسبقة على الإرسال الآلي، فقد يُقيَّد حسابك.
+                        </p>
+                      </div>
+                    ) : (
+                      <Note tone={extension ? "warning" : "info"}>
+                        {extension ? `الإضافة المثبتة قديمة (${extension}). ` : "للتعبئة والإرسال تلقائياً "}
+                        <button type="button" className="font-bold text-sky-300 underline" onClick={() => go("settings")}>
+                          {extension ? "حدّثها" : "ثبّت الإضافة"}
+                        </button>
+                        {extension ? " لتعمل التعبئة والإرسال التلقائي." : " (تعمل في Firefox للجوال وفي متصفحات الكمبيوتر). أو انسخ الروابط والصقها في النموذج بنفسك."}
                       </Note>
                     )}
                     {!parts.length && <p className="py-4 text-center text-sm text-slate-400">لا توجد روابط جديدة لهذا الحساب.</p>}
                     {parts.map((b, i) => {
-                      const id = `${key}:${b.links.join()}`;
+                      const id = partId(b);
                       const entry = sent[id];
-                      const done = !!entry && log.some((e) => e.id === entry);
-                      const data = { username: handle, links: b.links, details: unfinished ? "" : details.trim() };
+                      const done = isDone(b);
+                      const job = done ? undefined : jobOf(b);
+                      const text = textFor(b.handle);
                       return (
                         <div key={id} className={`rounded-xl border p-3 ${done ? "border-emerald-500/40 bg-emerald-500/5" : "border-line"}`} data-batch={i + 1}>
                           <div className="flex flex-wrap items-center gap-2 text-sm">
                             <h3 className="font-bold">
-                              الدفعة {i + 1} <span className="font-normal text-slate-400">· {b.links.length} رابط</span>
+                              البلاغ {i + 1}{" "}
+                              <span className="font-normal text-slate-400">
+                                · {all && <Handle name={b.handle} />} {b.links.length} رابط
+                              </span>
                             </h3>
-                            {done && (
+                            {job && <span className={`tag ${STATES[job.state][1]}`}>{STATES[job.state][0]}</span>}
+                            {done && entry && (
                               <>
                                 <span className="flex items-center gap-1 text-xs text-emerald-300">
                                   <Check size={14} /> أُرسلت
@@ -290,50 +396,42 @@ export function ReportTab() {
                               ))}
                             </ul>
                           </details>
-                          {!done && (
+                          {!done && !job && (
                             <div className="mt-3 flex flex-wrap gap-2">
-                              {extension && (
-                                <button
-                                  type="button"
-                                  className="btn btn-primary"
-                                  disabled={!ready}
-                                  onClick={() => {
-                                    sendBatch({ ...data, title: `${category.title} · @${handle} · الدفعة ${i + 1} من ${parts.length}` });
-                                    open(url, "_blank", "noopener");
-                                  }}
-                                >
-                                  <Zap size={15} /> افتح النموذج وعبّئه
+                              {jobs && parts.length > 1 && (
+                                <button type="button" className="btn btn-primary" disabled={!!missing} onClick={() => autoSend([b])}>
+                                  <Send size={15} /> هذا فقط
                                 </button>
                               )}
-                              <button type="button" className={`btn ${extension ? "" : "btn-primary"}`} disabled={!ready} onClick={() => copy(b.links.join("\n"), "نُسخت الروابط")}>
+                              <button type="button" className={`btn ${jobs ? "" : "btn-primary"}`} disabled={!ready} onClick={() => copy(b.links.join("\n"), "نُسخت الروابط")}>
                                 <Clipboard size={15} /> نسخ الروابط
                               </button>
-                              {!extension && (
-                                <button type="button" className="btn" disabled={!ready} onClick={() => open(url, "_blank", "noopener")}>
-                                  <ExternalLink size={15} /> فتح النموذج
-                                </button>
-                              )}
-                              <button type="button" className="btn" disabled={!ready} onClick={() => copy(`@${handle}`, "نُسخ اسم الحساب")}>
-                                اسم الحساب
-                              </button>
-                              <button type="button" className="btn" disabled={!ready || !details.trim() || unfinished} onClick={() => copy(details.trim(), "نُسخ الوصف")}>
-                                الوصف
-                              </button>
-                              {!extension && (
-                                <button type="button" className="btn" disabled={!ready} onClick={() => copy(fillScript(data), "نُسخ سكربت التعبئة")}>
-                                  سكربت التعبئة
-                                </button>
+                              {!jobs && (
+                                <>
+                                  <button type="button" className="btn" disabled={!ready} onClick={() => open(url, "_blank", "noopener")}>
+                                    <ExternalLink size={15} /> فتح النموذج
+                                  </button>
+                                  <button type="button" className="btn" disabled={!ready} onClick={() => copy(`@${b.handle}`, "نُسخ اسم الحساب")}>
+                                    اسم الحساب
+                                  </button>
+                                  <button type="button" className="btn" disabled={!ready || !text} onClick={() => copy(text, "نُسخ الوصف")}>
+                                    الوصف
+                                  </button>
+                                  <button type="button" className="btn" disabled={!ready} onClick={() => copy(fillScript({ username: b.handle, links: b.links, details: text }), "نُسخ سكربت التعبئة")}>
+                                    سكربت التعبئة
+                                  </button>
+                                </>
                               )}
                               <button
                                 type="button"
                                 className="btn btn-good ms-auto"
                                 disabled={!ready}
                                 onClick={() => {
-                                  const logId = addLog({ categoryId: category.id, handle, tweetIds: b.ids, links: b.links, method: "form" });
+                                  const logId = addLog({ categoryId: category.id, handle: b.handle, tweetIds: b.ids, links: b.links, method: "form" });
                                   setSent((s) => ({ ...s, [id]: logId }));
                                 }}
                               >
-                                <Check size={15} /> تم الإرسال
+                                <Check size={15} /> {jobs ? "أرسلته يدوياً" : "تم الإرسال"}
                               </button>
                             </div>
                           )}
@@ -349,6 +447,66 @@ export function ReportTab() {
       )}
       {!category && selected.length === 0 && <Empty>حدد منشورات من تبويب المنشورات، أو اختر فئة «انتحال شخصية» أو «مستخدم قاصر» للإبلاغ عن حساب كامل.</Empty>}
     </div>
+  );
+}
+
+interface Part {
+  handle: string;
+  links: string[];
+  ids: string[];
+}
+const reports = (n: number) => (n === 2 ? "البلاغين" : n <= 10 ? `${n} بلاغات` : `${n} بلاغاً`);
+const STATES: Record<ReportJob["state"], [string, string]> = {
+  wait: ["في الانتظار", "bg-slate-500/20 text-slate-300"],
+  sending: ["يُرسل", "bg-sky-500/20 text-sky-200"],
+  ask: ["يحتاجك", "bg-amber-500/20 text-amber-200"],
+  sent: ["أُرسل", "bg-emerald-500/20 text-emerald-200"],
+  skipped: ["متخطى", "bg-rose-500/20 text-rose-200"],
+};
+
+/** طابور الإضافة. يبقى بعد إغلاق الصفحة أو تبويب النموذج، ويُستأنف من هنا. */
+function Queue({ jobs }: { jobs: ReportJob[] }) {
+  const open = jobs.filter((j) => j.state !== "skipped");
+  const cancel = jobs.filter((j) => j.state === "wait" || j.state === "skipped");
+  return (
+    <section className="card space-y-3 p-4 sm:p-5" data-testid="queue">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-bold">طابور الإرسال ({jobs.length})</h2>
+        {open[0] && (
+          <button type="button" className="btn btn-sm btn-primary ms-auto" onClick={() => openRunner(open[0]!.url)}>
+            <Send size={13} /> تابع الإرسال
+          </button>
+        )}
+        {cancel.length > 0 && (
+          <button type="button" className={`btn btn-sm btn-danger ${open.length ? "" : "ms-auto"}`} onClick={() => removeJobs(cancel.map((j) => j.id))}>
+            إلغاء ما لم يُرسل ({cancel.length})
+          </button>
+        )}
+      </div>
+      <ul className="max-h-80 space-y-2 overflow-y-auto">
+        {jobs.map((j) => (
+          <li key={j.id} className="rounded-xl border border-line p-3 text-sm" data-job={j.state}>
+            <p className="flex flex-wrap items-center gap-2">
+              <bdi>{j.title}</bdi> <span className={`tag ${STATES[j.state][1]}`}>{STATES[j.state][0]}</span>
+            </p>
+            {j.error && <p className="mt-1 text-xs leading-6 text-slate-400">{j.error}</p>}
+            {j.state !== "wait" && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" className="btn btn-sm" onClick={() => updateJob({ ...j, state: "sent", error: "", at: Date.now() })}>
+                  <Check size={13} /> وصل
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => updateJob({ ...j, state: "wait", error: "" })}>
+                  أعد المحاولة
+                </button>
+                <button type="button" className="btn btn-sm btn-danger" onClick={() => removeJobs([j.id])}>
+                  إزالة
+                </button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

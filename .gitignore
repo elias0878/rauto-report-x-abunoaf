@@ -5,4 +5,5 @@ dist
 __pycache__
 src/generated
 public/extension.zip
+public/extension.xpi
 test-results
