@@ -1,9 +1,8 @@
-// Resilient multi-engine sentence search for X posts.
-// Order:
-// 1. Bing RSS (XML, much less likely to captcha on serverless IPs)
-// 2. Bing HTML
-// 3. DuckDuckGo Lite HTML
-// Matching post URLs are hydrated via FxTwitter's public single-post endpoint.
+// X Search API:
+// 1. Primary (accurate, real-time): Official X API v2 Recent Search when a Bearer Token is provided
+//    via `x-x-bearer-token` header, `bearer` query param, or `process.env.X_BEARER_TOKEN`.
+// 2. Fallback (no-key, best-effort): Bing RSS (`site:x.com status <query>`) -> FxTwitter hydration
+//    WITH relevance filtering so unrelated posts are never presented as exact sentence matches.
 
 const decodeHtml = (s = "") => s
   .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
@@ -14,20 +13,36 @@ const textOf = (html = "") => decodeHtml(html.replace(/<[^>]*>/g, " ").replace(/
 const STATUS_RE = /^https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/i;
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-function unwrapBingUrl(href) {
-  try {
-    const u = new URL(href, "https://www.bing.com");
-    const wrapped = u.searchParams.get("u");
-    if (wrapped?.startsWith("a1")) return Buffer.from(wrapped.slice(2), "base64url").toString("utf8");
-    return u.href;
-  } catch { return ""; }
+function normalizeText(s = "") {
+  return s
+    .replace(/[\u200B-\u200F\uFEFF]/g, "")
+    .normalize("NFKD")
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "")
+    .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
+    .toLowerCase();
 }
 
-function unwrapDdgUrl(href) {
-  try {
-    const u = new URL(href, "https://lite.duckduckgo.com");
-    return u.searchParams.get("uddg") || u.href;
-  } catch { return ""; }
+function queryWords(q = "") {
+  return normalizeText(q)
+    .replace(/["'()]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+}
+
+function matchesRelevance(text, words) {
+  if (!words.length) return true;
+  const norm = normalizeText(text || "");
+  const matched = words.filter((w) => norm.includes(w));
+  return matched.length >= Math.min(1, words.length) && matched.length / words.length >= 0.5;
+}
+
+function parseFilters(raw) {
+  let q = raw.trim();
+  const from = q.match(/(?:^|\s)from:([A-Za-z0-9_]{1,15})(?=\s|$)/i)?.[1];
+  const since = q.match(/(?:^|\s)since:(\d{4}-\d{2}-\d{2})(?=\s|$)/i)?.[1];
+  const until = q.match(/(?:^|\s)until:(\d{4}-\d{2}-\d{2})(?=\s|$)/i)?.[1];
+  q = q.replace(/(?:^|\s)(?:from:[A-Za-z0-9_]{1,15}|since:\d{4}-\d{2}-\d{2}|until:\d{4}-\d{2}-\d{2})(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
+  return { q, from, since, until };
 }
 
 function parseBingRss(xml) {
@@ -46,63 +61,52 @@ function parseBingRss(xml) {
   return found;
 }
 
-function parseBingHtml(html) {
-  const blocks = html.match(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][\s\S]*?<\/li>/gi) || [];
-  const found = [];
-  for (const block of blocks) {
-    const anchor = block.match(/<h2\b[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
-    if (!anchor) continue;
-    const url = unwrapBingUrl(decodeHtml(anchor[1]));
-    const m = url.match(STATUS_RE);
-    if (!m) continue;
-    const snippetMatch = block.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i);
-    found.push({ handle: m[1], id: m[2], title: textOf(anchor[2]), snippet: textOf(snippetMatch?.[1] || "") });
-  }
-  return found;
-}
+async function searchXApiV2(raw, parsed, bearer) {
+  const parts = [];
+  if (parsed.q) parts.push(parsed.q);
+  if (parsed.from) parts.push(`from:${parsed.from}`);
+  const xQuery = parts.join(" ").trim() || raw;
 
-function parseDdgLite(html) {
-  const found = [];
-  const linkRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*class=["'][^"']*\bresult-link\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi;
-  let m;
-  while ((m = linkRe.exec(html)) !== null) {
-    const url = unwrapDdgUrl(decodeHtml(m[1]));
-    const match = url.match(STATUS_RE);
-    if (!match) continue;
-    found.push({ handle: match[1], id: match[2], title: textOf(m[2]), snippet: "" });
-  }
-  // Fallback generic link scan if class order changed
-  if (!found.length) {
-    const anyRe = /https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/gi;
-    while ((m = anyRe.exec(html)) !== null) {
-      found.push({ handle: m[1], id: m[2], title: "", snippet: "" });
-    }
-  }
-  return found;
-}
+  const url = new URL("https://api.twitter.com/2/tweets/search/recent");
+  url.searchParams.set("query", xQuery);
+  url.searchParams.set("max_results", "20");
+  url.searchParams.set("tweet.fields", "created_at,public_metrics,lang");
+  url.searchParams.set("expansions", "author_id");
+  url.searchParams.set("user.fields", "name,username,profile_image_url");
+  if (parsed.since) url.searchParams.set("start_time", `${parsed.since}T00:00:00Z`);
+  if (parsed.until) url.searchParams.set("end_time", `${parsed.until}T23:59:59Z`);
 
-function parseFilters(raw) {
-  let q = raw.trim();
-  const from = q.match(/(?:^|\s)from:([A-Za-z0-9_]{1,15})(?=\s|$)/i)?.[1];
-  const since = q.match(/(?:^|\s)since:(\d{4}-\d{2}-\d{2})(?=\s|$)/i)?.[1];
-  const until = q.match(/(?:^|\s)until:(\d{4}-\d{2}-\d{2})(?=\s|$)/i)?.[1];
-  q = q.replace(/(?:^|\s)(?:from:[A-Za-z0-9_]{1,15}|since:\d{4}-\d{2}-\d{2}|until:\d{4}-\d{2}-\d{2})(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
-  return { q, from, since, until };
-}
-
-function buildQueries(parsed) {
-  const { q, from, since, until } = parsed;
-  const dates = [since && `after:${since}`, until && `before:${until}`].filter(Boolean).join(" ");
-  const queries = [];
-  if (from) {
-    queries.push({ label: "from-x", query: [`site:x.com/${from}/status`, q, dates].filter(Boolean).join(" ") });
-    queries.push({ label: "from-twitter", query: [`site:twitter.com/${from}/status`, q, dates].filter(Boolean).join(" ") });
-  } else {
-    // Verified live: Bing RSS returns real X status URLs for `site:x.com status <sentence>`
-    queries.push({ label: "x-status", query: [`site:x.com status`, q, dates].filter(Boolean).join(" ") });
-    queries.push({ label: "twitter-status", query: [`site:twitter.com status`, q, dates].filter(Boolean).join(" ") });
+  const r = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${decodeURIComponent(bearer)}` },
+    signal: AbortSignal.timeout(10000)
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    throw new Error(`X API v2 HTTP ${r.status}: ${data?.detail || data?.title || "Unauthorized or rate-limited"}`);
   }
-  return queries;
+
+  const users = new Map((data?.includes?.users || []).map((u) => [u.id, u]));
+  return (data?.data || []).map((tw) => {
+    const u = users.get(tw.author_id) || {};
+    const screenName = u.username || "unknown";
+    const metrics = tw.public_metrics || {};
+    return {
+      id: tw.id,
+      text: tw.text || "",
+      url: `https://x.com/${screenName}/status/${tw.id}`,
+      lang: tw.lang || "",
+      created_timestamp: tw.created_at ? Math.floor(Date.parse(tw.created_at) / 1000) : 0,
+      likes: metrics.like_count ?? 0,
+      retweets: metrics.retweet_count ?? 0,
+      replies: metrics.reply_count ?? 0,
+      views: metrics.impression_count ?? null,
+      author: {
+        screen_name: screenName,
+        name: u.name || screenName,
+        avatar_url: u.profile_image_url || ""
+      }
+    };
+  });
 }
 
 async function searchBingRss(query) {
@@ -113,37 +117,14 @@ async function searchBingRss(query) {
   });
   if (!r.ok) throw new Error(`bing-rss HTTP ${r.status}`);
   const xml = await r.text();
-  if (!/<item>/i.test(xml)) throw new Error("bing-rss empty");
+  if (!/<item>/i.test(xml)) return [];
   return parseBingRss(xml);
 }
 
-async function searchBingHtml(query) {
-  const url = `https://www.bing.com/search?count=25&setlang=ar&q=${encodeURIComponent(query)}`;
-  const r = await fetch(url, {
-    headers: { "User-Agent": UA, "Accept": "text/html,application/xhtml+xml", "Accept-Language": "ar,en-US;q=0.9" },
-    signal: AbortSignal.timeout(9000)
-  });
-  if (!r.ok) throw new Error(`bing-html HTTP ${r.status}`);
-  const html = await r.text();
-  if (/challenge-form|anomaly-modal|unusual traffic|captcha/i.test(html)) throw new Error("bing-html challenged");
-  return parseBingHtml(html);
-}
-
-async function searchDdgLite(query) {
-  const r = await fetch("https://lite.duckduckgo.com/lite/", {
-    method: "POST",
-    headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", "Accept-Language": "ar,en-US;q=0.9" },
-    body: `q=${encodeURIComponent(query)}&kl=wt-wt`,
-    signal: AbortSignal.timeout(9000)
-  });
-  if (!r.ok) throw new Error(`ddg-lite HTTP ${r.status}`);
-  const html = await r.text();
-  return parseDdgLite(html);
-}
-
 export default async function handler(req, res) {
-  res.setHeader("Cache-Control", "s-maxage=45, stale-while-revalidate=90");
+  res.setHeader("Cache-Control", "no-store");
   res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, x-x-bearer-token");
   if (req.method === "OPTIONS") return res.status(204).end();
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
 
@@ -152,33 +133,40 @@ export default async function handler(req, res) {
   if (!raw || raw.length > 240) return res.status(400).json({ error: "أدخل عبارة بحث لا تتجاوز 240 حرفاً." });
 
   const parsed = parseFilters(raw);
-  const { from, since, until } = parsed;
-  const queryPlan = buildQueries(parsed);
+  const bearer = (req.headers?.["x-x-bearer-token"] || params.get("bearer") || process.env.X_BEARER_TOKEN || "").trim();
+
+  // 1) Official X API v2 if connected via Bearer Token
+  if (bearer) {
+    try {
+      const results = await searchXApiV2(raw, parsed, bearer);
+      return res.status(200).json({
+        results,
+        cursor: null,
+        source: "x-api-v2",
+        authenticated: true,
+        foundLinks: results.length
+      });
+    } catch (e) {
+      return res.status(401).json({
+        error: "فشل البحث عبر حساب X المرتبط. تحقق من صلاحية Bearer Token.",
+        detail: String(e?.message || e)
+      });
+    }
+  }
+
+  // 2) Fallback: Bing RSS + FxTwitter hydration + strict text relevance filter
+  const { q, from, since, until } = parsed;
+  const dates = [since && `after:${since}`, until && `before:${until}`].filter(Boolean).join(" ");
+  const queries = from
+    ? [`site:x.com/${from}/status ${q} ${dates}`.trim(), `site:twitter.com/${from}/status ${q} ${dates}`.trim()]
+    : [`site:x.com status ${q} ${dates}`.trim(), `site:twitter.com status ${q} ${dates}`.trim()];
 
   let links = [];
-  let usedEngine = "none";
-  let usedMode = "none";
-  const errors = [];
-
-  for (const step of queryPlan) {
-    for (const [name, fn] of [
-      ["bing-rss", searchBingRss],
-      ["bing-html", searchBingHtml],
-      ["ddg-lite", searchDdgLite]
-    ]) {
-      try {
-        const r = await fn(step.query);
-        if (r.length) {
-          links = r;
-          usedEngine = name;
-          usedMode = step.label;
-          break;
-        }
-      } catch (e) {
-        errors.push(`${name}: ${String(e?.message || e)}`);
-      }
-    }
-    if (links.length) break;
+  for (const query of queries) {
+    try {
+      const r = await searchBingRss(query);
+      if (r.length) { links = r; break; }
+    } catch { /* try next */ }
   }
 
   const unique = [...new Map(links.map((item) => [item.id, item])).values()].slice(0, 20);
@@ -186,14 +174,13 @@ export default async function handler(req, res) {
     try {
       const r = await fetch(`https://api.fxtwitter.com/2/status/${item.id}`, {
         headers: { "User-Agent": "Mozilla/5.0 (compatible; PublicPostSearch/1.0)" },
-        signal: AbortSignal.timeout(9000)
+        signal: AbortSignal.timeout(8000)
       });
       if (!r.ok) return null;
       const data = await r.json();
       const post = data?.status;
       if (!post?.id || !post?.author?.screen_name) return null;
-      const handle = post.author.screen_name.toLowerCase();
-      if (from && handle !== from.toLowerCase()) return null;
+      if (from && post.author.screen_name.toLowerCase() !== from.toLowerCase()) return null;
       const timestamp = Number(post.created_timestamp || 0) * 1000;
       if (since && timestamp && timestamp < Date.parse(`${since}T00:00:00Z`)) return null;
       if (until && timestamp && timestamp >= Date.parse(`${until}T00:00:00Z`)) return null;
@@ -201,14 +188,21 @@ export default async function handler(req, res) {
     } catch { return null; }
   }));
 
-  const results = hydrated.filter(Boolean);
+  const words = queryWords(q);
+  const allPosts = hydrated.filter(Boolean);
+  const relevant = allPosts.filter((p) => matchesRelevance(p.text, words));
+
   return res.status(200).json({
-    results,
+    results: relevant,
     cursor: null,
-    source: `web-index:${usedEngine}`,
-    mode: usedMode,
+    source: "web-index:bing-rss",
+    authenticated: false,
     indexed: true,
     foundLinks: unique.length,
-    diagnostics: results.length ? undefined : errors.slice(0, 6)
+    hydratedCount: allPosts.length,
+    filteredOutCount: allPosts.length - relevant.length,
+    note: relevant.length
+      ? undefined
+      : "لم يُعثر على منشورات تطابق نص الجملة بدقة عبر الفهرس العام. للحصول على بحث فوري ودقيق 100% اربط حساب X عبر Bearer Token."
   });
 }
