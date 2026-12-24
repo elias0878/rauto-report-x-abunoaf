@@ -73,6 +73,8 @@ export function ReportTab() {
   const eligible = scoped.filter((p) => again || !before.has(p.id));
   const excluded = scoped.length - eligible.length;
 
+  const extNum = extension ? extension.split(".").reduce((n, x, i) => n + (Number(x) || 0) * [10000, 100, 1][i]!, 0) : 0;
+  const canAuto = !!jobs && extNum >= 20400;
   const perReport = clampPerReport(draft.perReport ?? 5);
   const setPerReport = (n: number) => patch({ perReport: clampPerReport(n) });
   const size = !category ? 0 : category.mode === "posts" ? submitSize(category, perReport) : category.limit;
@@ -297,7 +299,7 @@ export function ReportTab() {
                   )}
                   {mode === "form" && category.mode === "posts" && category.limit > 0 && perReport > category.limit && (
                     <p className="text-xs leading-6 text-amber-300">
-                      اخترت {perReport} تغريدة في بلاغ واحد كما طلبت، وسيملأها البلاغ كاملة في نموذج واحد. تنبيه: نموذج X يُعلن حداً أقصى قدره {category.limit} روابط للإرسال، فإن رفض العدد ستسألك الإضافة تقسيمه إلى دفعات من {category.limit} روابط أو أكمل يدوياً.
+                      اخترت {perReport} تغريدة في بلاغ واحد كما طلبت، وسيملأها البلاغ كاملة في نموذج واحد دون أي تقسيم. تنبيه: نموذج X يُعلن حداً أقصى قدره {category.limit} روابط للإرسال؛ إن طبّق X حده على الخانة أو رفض العدد ستتوقف الإضافة وتبقي البلاغ كاملاً دون إرسال ناقص، وستريك رسالة X.
                     </p>
                   )}
                   {matching.length > 0 && matching.length < mine.length && category.mode !== "account" && (
@@ -401,7 +403,7 @@ export function ReportTab() {
                   <InAppReporter key={`${key}:${again}:${allPosts}`} posts={eligible} enabled={ready} onDone={(p) => addLog({ categoryId: category.id, handle: p.author.handle, tweetIds: [p.id], links: [p.url], method: "inapp" })} />
                 ) : (
                   <div className="space-y-3">
-                    {jobs ? (
+                    {canAuto ? (
                       <div className="space-y-3 rounded-xl border border-sky-500/40 bg-sky-500/5 p-3">
                         <p className="text-sm leading-7">{category.hold ? "تفتح الإضافة النموذج وتعبّئه، وترسله أنت لأنه إقرار قانوني." : "تفتح الإضافة تبويباً واحداً، وتعبّئ كل بلاغ وترسله، ثم تنتقل إلى التالي. ما يُرسل يُسجَّل هنا وحده."}</p>
                         <div className="grid gap-2 sm:grid-cols-2">
@@ -417,7 +419,7 @@ export function ReportTab() {
                           )}
                         </div>
                         <button type="button" className="btn btn-primary w-full sm:w-auto" disabled={!!missing || !waiting.length} onClick={() => autoSend(waiting)} data-testid="auto-send">
-                          <Send size={15} /> {category.hold ? "افتح النموذج وعبّئه" : waiting.length > 1 ? `عبّئ وأرسل ${reports(waiting.length)}` : "عبّئ وأرسل البلاغ"}
+                          <Send size={15} /> {category.hold ? "افتح النموذج وعبّئه" : `عبّئ وأرسل ${waiting.length > 1 ? reports(waiting.length) : "البلاغ"} (${waiting.reduce((n, b) => n + b.links.length, 0)} رابطاً${waiting.length > 1 ? ` في ${waiting.length} بلاغاً × ${size} روابط` : ""})`}
                         </button>
                         {missing && <p className="text-xs text-amber-300">ينقص: {missing}.</p>}
                         <p className="text-xs leading-6 text-slate-400">
@@ -479,12 +481,12 @@ export function ReportTab() {
                           </details>
                           {!done && !job && (
                             <div className="mt-3 flex flex-wrap gap-2">
-                              {jobs && parts.length > 1 && (
+                              {canAuto && parts.length > 1 && (
                                 <button type="button" className="btn btn-primary" disabled={!!missing} onClick={() => autoSend([b])}>
                                   <Send size={15} /> هذا فقط
                                 </button>
                               )}
-                              <button type="button" className={`btn ${jobs ? "" : "btn-primary"}`} disabled={!ready} onClick={() => copy(b.links.join("\n"), "نُسخت الروابط")}>
+                              <button type="button" className={`btn ${canAuto ? "" : "btn-primary"}`} disabled={!ready} onClick={() => copy(b.links.join("\n"), "نُسخت الروابط")}>
                                 <Clipboard size={15} /> نسخ الروابط
                               </button>
                               {!jobs && (
@@ -512,7 +514,7 @@ export function ReportTab() {
                                   setSent((s) => ({ ...s, [id]: logId }));
                                 }}
                               >
-                                <Check size={15} /> {jobs ? "أرسلته يدوياً" : "تم الإرسال"}
+                                <Check size={15} /> {canAuto ? "أرسلته يدوياً" : "تم الإرسال"}
                               </button>
                             </div>
                           )}

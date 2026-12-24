@@ -194,7 +194,7 @@ function xrdEngine() {
       await sleep(250);
     }
     const box = find("links");
-    return { links: !!box?.value.trim(), user: !!find("user")?.value.trim(), details: !job.details || !!find("details")?.value.trim(), missingOptions: missing };
+    return { links: !!box?.value.trim(), linksCount: box ? box.value.split("\n").filter((x) => x.trim()).length : 0, user: !!find("user")?.value.trim(), details: !job.details || !!find("details")?.value.trim(), missingOptions: missing };
   }
 
   /** الحقول التي رفضها X، مع سبب الرفض كما كتبه. */

@@ -149,6 +149,7 @@ describe("البلاغ", () => {
     expect(submitSize(reportCategory("dsa")!, 1000)).toBe(1000);
     expect(submitSize(reportCategory("cse")!, 1000)).toBe(1000);
     expect(Math.ceil(1000 / submitSize(reportCategory("abuse")!, 1000))).toBe(1);
+    expect(batches(Array.from({ length: 120 }, (_, i) => i), submitSize(reportCategory("abuse")!, 50)).map((b) => b.length)).toEqual([50, 50, 20]);
     expect(batches([1, 2, 3], submitSize(reportCategory("cse")!, 1000))).toEqual([[1, 2, 3]]);
   });
   it("كل إقرار تطلبه الفئات معروف في محرّك التعبئة", () => {

@@ -3,7 +3,7 @@ import type { Post } from "./types";
 const FORMS = "https://help.x.com/en/forms/";
 const SAFETY = "safety-and-sensitive-content/";
 export const REPORT_POLICY = "https://help.x.com/en/rules-and-policies/authenticity";
-/** أقصى تغريدات يمكن وضعها في «بلاغ» واحد بمعنى الأداة؛ نموذج X نفسه له حد أصغر لكل إرسال (انظر limit) فتُقسَّم الزيادة وتُرسل بالتتابع */
+/** أقصى تغريدات يمكن وضعها في «بلاغ» واحد بمعنى الأداة، تُرسل في نموذج واحد كما حددها المستخدم */
 export const MAX_PER_REPORT = 1000;
 export const DEFAULT_PER_REPORT = 5;
 
@@ -200,7 +200,7 @@ export const formUrl = (c: ReportCategory, variant: string) => FORMS + (c.varian
 /** يضبط عدد تغريدات البلاغ ضمن 1..1000 */
 export const clampPerReport = (n: number) => Math.min(MAX_PER_REPORT, Math.max(1, Math.floor(n) || DEFAULT_PER_REPORT));
 /** عدد روابط الإرسال الواحد كما حدده المستخدم يدوياً بالضبط (1..1000)، حتى لو تجاوز حد النموذج المعلن (c.limit):
- * عندها تملأ الإضافة خانة الروابط بالعدد كله في نموذج واحد، وإن رفض X العدد تعرض الإضافة تقسيمه إلى دفعات بحد النموذج. */
+ * عندها تملأ الإضافة خانة الروابط بالعدد كله في نموذج واحد دون تقسيم، وإن قصّ X الخانة أو رفض العدد تتوقف ولا ترسل ناقصاً. */
 export const submitSize = (_c: ReportCategory, perReport: number) => clampPerReport(perReport);
 
 export function batches<T>(items: T[], size: number): T[][] {
