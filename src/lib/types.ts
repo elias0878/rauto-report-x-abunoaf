@@ -67,6 +67,8 @@ export interface ReportJob {
   email: string;
   name: string;
   kind: string;
+  /** خيارات النموذج الواجب تحديدها: مفتاح الخيار (نوع المعلومة، دولة، سبب قانوني...) وقيمته كما تظهر في help.x.com */
+  options?: Record<string, string>;
   consents: string[];
   mode: "posts" | "account";
   /** يعبّئ ولا يرسل: إقرار قانوني يرسله المستخدم بنفسه */

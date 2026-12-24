@@ -1,7 +1,7 @@
 import fill from "../fill/fill.js?raw";
 
 /** سكربت يُلصق في Console داخل صفحة النموذج. يعبّئ فقط، والإرسال الآلي للإضافة وحدها. */
-export const fillScript = (data: { username: string; links: string[]; details: string }) =>
+export const fillScript = (data: { username: string; links: string[]; details: string; kind?: string; options?: Record<string, string> }) =>
   `(async () => {
 if (!/(^|\\.)(x|twitter)\\.com$/i.test(location.hostname)) return alert("شغّل هذا السكربت داخل صفحة نموذج البلاغ على help.x.com");
 ${fill}

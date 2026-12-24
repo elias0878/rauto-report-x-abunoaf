@@ -40,6 +40,8 @@ export interface ReportDraft {
   variantId: string;
   handle: string;
   details: Record<string, string>;
+  /** تغريدات البلاغ الواحد (1..1000)؛ تُقسَّم تلقائياً على دفعات بحد نموذج X */
+  perReport: number;
 }
 
 export interface State {
@@ -111,7 +113,7 @@ let state: State = {
   cases: [],
   log: Array.isArray(log) ? log : [],
   settings: { blur: read(BLUR_KEY, true), custom: [], ignore: [], learn: true, contact: { email: "", name: "" }, ...read<Partial<Settings>>(SETTINGS_KEY, {}) },
-  draft: { categoryId: "", variantId: "", handle: "", details: {} },
+  draft: { categoryId: "", variantId: "", handle: "", details: {}, perReport: 5 },
   x: null,
   xBrowser: read(XBROWSER_KEY, null),
   extension: null,

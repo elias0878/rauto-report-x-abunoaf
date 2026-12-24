@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "مكتب بلاغات X — إرسال النماذج",
   "short_name": "بلاغات X",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "تعبّئ نماذج البلاغ في help.x.com بما راجعته في الأداة، وترسلها واحداً بعد الآخر.",
   "permissions": ["storage", "contextMenus"],
   "icons": { "192": "icon.png" },

@@ -246,10 +246,12 @@ def t_report(pg):
     expect(batch).to_contain_text("3 رابط")
     send = batch.get_by_role("button", name="تم الإرسال")
     expect(send).to_be_disabled()
-    pg.get_by_role("button", name="قالب عربي").click()
+    pg.get_by_role("button", name="وصف قوي جاهز").click()
+    expect(pg.locator("#details")).to_have_value(re.compile("يخالف سياسة"))
     pg.get_by_label(re.compile("راجعت هذه المنشورات")).check()
     expect(send).to_be_enabled()
-    expect(batch.get_by_role("button", name="الوصف")).to_be_disabled()
+    batch.get_by_role("button", name="الوصف").click()
+    assert "@alpha" in pg.evaluate("navigator.clipboard.readText()")  # الوصف الجاهز كامل وقابل للنسخ
     pg.locator("#details").fill("إساءات متكررة")
     batch.get_by_role("button", name="الوصف").click()
     assert pg.evaluate("navigator.clipboard.readText()") == "إساءات متكررة"
@@ -262,7 +264,7 @@ def t_report(pg):
     send.click(); expect(batch).to_contain_text("أُرسلت")
     batch.get_by_role("button", name="تراجع").click(); expect(send).to_be_visible()
     pg.get_by_role("button", name=re.compile("^خطاب الكراهية")).click()
-    pg.get_by_label("روابط لكل بلاغ").fill("2"); expect(pg.locator("[data-batch]")).to_have_count(2)
+    pg.get_by_label("تغريدات في البلاغ الواحد").fill("2"); expect(pg.locator("[data-batch]")).to_have_count(2)
     pg.get_by_label(re.compile("راجعت هذه المنشورات")).check()
     batch.get_by_role("button", name="تم الإرسال").click()
     expect(pg.locator("[data-batch]")).to_have_count(2)
@@ -428,6 +430,18 @@ FORM = """<!doctype html><title>form</title><body style="visibility:hidden"><mai
 <label for=u>Username of the account you are reporting</label><input id=u type=text name="b@Reported_Screen_Name__c">
 <label for=l>Please share the content that might be violating our rules</label><textarea id=l name="c@media-id"></textarea>
 <label for=d>Please provide more details about what\u2019s happening</label><textarea id=d name="d@DescriptionText"></textarea>
+<label for=ctrybtn>This content violates the laws in</label>
+<button type=button id=ctrybtn role=combobox aria-haspopup=listbox aria-expanded=false>Select a location</button>
+<input type=hidden id=ctry name="x@DSA_Report_Countries__c" value="">
+<div role=listbox id=ctrylist hidden><div role=option data-v="Austria">Austria</div><div role=option data-v="Germany">Germany</div><div role=option data-v="In the EU">In the EU</div></div>
+<label for=rsnbtn>Legal reason for this report</label>
+<button type=button id=rsnbtn role=combobox aria-haspopup=listbox aria-expanded=false>Select a value</button>
+<input type=hidden id=rsn name="y@DSA_Report_reported_reason__c" value="">
+<div role=listbox id=rsnlist hidden><div role=option data-v="Cyber violence">Cyber violence</div><div role=option data-v="Illegal or harmful speech">Illegal or harmful speech</div><div role=option data-v="Violence">Violence</div></div>
+<div id=subwrap hidden><span id=subl>Subcategory</span><div role=radiogroup aria-labelledby=subl>
+<label><span role=radio id=sub1 tabindex=0 aria-checked=false aria-labelledby=subt1></span><span id=subt1>Cyber harassment</span><input type=radio name="z@DSA_Report_reported_reason_subcategory__c" data-v="Cyber harassment" value="Cyber harassment" hidden></label>
+<label><span role=radio id=sub2 tabindex=0 aria-checked=false aria-labelledby=subt2></span><span id=subt2>Other</span><input type=radio name="z@DSA_Report_reported_reason_subcategory__c" data-v="Other" value="Other" hidden></label>
+</div></div>
 <div><span role=checkbox tabindex=0 aria-checked=false aria-labelledby=k1 id=c1></span><span id=k1>It\u2019s okay to include the content being reported in updates</span></div>
 <div><span role=checkbox tabindex=0 aria-checked=false aria-labelledby=k2 id=c2></span><span id=k2>By checking this box, I confirm that the information provided in this form is accurate.</span></div>
 <button type=submit aria-busy=false>Submit</button></form><div id=out></div></main><script>
@@ -435,12 +449,17 @@ setTimeout(() => {
   const f = document.querySelector("form"), b = f.querySelector("button"), at = (x) => x.getAttribute("aria-checked") === "true";
   for (const x of f.elements) if (x.name) x.value = "";
   for (const c of f.querySelectorAll("[role=checkbox]")) c.onclick = () => c.setAttribute("aria-checked", !at(c));
+  const wire = (btn, list, hid) => { btn.onclick = () => { list.hidden = !list.hidden; for (const o of list.querySelectorAll("[role=option]")) o.onclick = () => { hid.value = o.dataset.v; btn.textContent = o.dataset.v; list.hidden = true; if (hid === rsn) subwrap.hidden = false; }; } };
+  wire(ctrybtn, ctrylist, ctry); wire(rsnbtn, rsnlist, rsn);
+  for (const lb of subwrap.querySelectorAll("label")) lb.onclick = () => { for (const x of subwrap.querySelectorAll("[role=radio]")) x.setAttribute("aria-checked", "false"); lb.querySelector("[role=radio]").setAttribute("aria-checked", "true"); lb.querySelector("input").checked = true; };
   document.body.style.visibility = "visible";
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     if (![e, u, l].every((x) => x.value) || !at(c2)) return c2.setAttribute("aria-invalid", "true");
+    const sub = subwrap.querySelector("input:checked");
+    if (!ctry.value || !rsn.value || !sub) { if (!ctry.value) ctrybtn.setAttribute("aria-invalid", "true"); if (!rsn.value) rsnbtn.setAttribute("aria-invalid", "true"); if (!sub) sub1.setAttribute("aria-invalid", "true"); return; }
     b.setAttribute("aria-busy", "true");
-    const r = await fetch("/submit", { method: "POST", body: JSON.stringify({ email: e.value, user: u.value, links: l.value.split("\\n"), details: d.value, optional: at(c1) }) });
+    const r = await fetch("/submit", { method: "POST", body: JSON.stringify({ email: e.value, user: u.value, links: l.value.split("\\n"), details: d.value, optional: at(c1), country: ctry.value, reason: rsn.value, sub: sub.dataset.v || sub.value }) });
     b.setAttribute("aria-busy", "false");
     out.textContent = r.ok ? "Thank you" : "Something went wrong";
     if (r.ok) f.reset();
@@ -471,9 +490,10 @@ def extension_test(p):
     pg.reload(); expect(pg.get_by_text("@realme")).to_be_visible()
     extract(pg, "alpha", "سريع"); analyzed(pg)
     pg.get_by_role("button", name=re.compile(r"^جهّز البلاغ \(")).click()
-    pg.get_by_role("button", name=re.compile("^خطاب الكراهية")).first.click()
-    if (c := pg.get_by_text("ضمّن الكل في هذا البلاغ")).count(): c.click()
-    pg.get_by_label("روابط لكل بلاغ").fill("2")
+    pg.get_by_role("button", name=re.compile("محتوى غير قانوني في أوروبا")).first.click()
+    pg.get_by_label("الدولة التي يخالف المحتوى قوانينها").select_option("Germany")
+    pg.get_by_label("السبب القانوني للبلاغ").select_option("Cyber violence")
+    pg.get_by_label("تغريدات في البلاغ الواحد").fill("2")
     n = pg.locator("[data-batch]").count(); assert n == 2, n
     links = [a.get_attribute("href") for a in pg.locator("[data-batch] details a").all()]
     send = pg.get_by_test_id("auto-send"); expect(send).to_be_disabled(); expect(pg.get_by_text("ينقص: تأكيد المراجعة")).to_be_visible()
@@ -495,6 +515,7 @@ def extension_test(p):
     expect(bar).to_contain_text("انتهى الطابور", timeout=25000); expect(bar).to_contain_text("أُرسل 2")
     assert [g["user"] for g in got] == ["@alpha"] * 2 and sum((g["links"] for g in got), []) == links, got
     assert all(g["email"] == "me@example.com" and g["details"] == "وصف تجريبي" and not g["optional"] for g in got), got
+    assert all(g["country"] == "Germany" and g["reason"] == "Cyber violence" and g["sub"] == "Other" for g in got), got
     expect(pg.get_by_test_id("queue")).to_have_count(0); expect(pg.get_by_text("أُرسلت")).to_have_count(2)
     with form.expect_event("close"): bar.get_by_role("button", name="إغلاق والعودة").click()
     pg.reload(); tab(pg, "السجل"); expect(pg.get_by_text("نموذج · 2 رابط")).to_have_count(2)

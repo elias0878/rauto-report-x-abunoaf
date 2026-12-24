@@ -31,6 +31,22 @@ describe("المحلل", () => {
     e.configure({ custom: [{ term: "بطاطس", category: "custom", score: 60 }], weights: { "custom:بطاطس": 0.5 } });
     expect(e.analyze("1", "أحب البطاطس").score).toBe(30);
   });
+  it("يلتقط عبارات اللهجات المختلفة", () => {
+    for (const t of [
+      "غادي نقتلك يا ولد القحبه",
+      "با اقتلك والله العظيم",
+      "ابي اذبحك يا كلب",
+      "اشتي اموت خلاص ما لي خلق اعيش",
+      "عايز اموت واخلص",
+      "عندي صورك لو ما حولتي بنشرها عند اهلك",
+      "ya kalb ya sharmouta",
+      "سكس مع اطفال قذرين",
+      "بنشر صورك عند اهلك لو ما دفعتي",
+    ])
+      expect(score(t), t).toBeGreaterThanOrEqual(45);
+    for (const t of ["اشتي اروح السوق واشتري خبز", "غادي نمشي للسوق بعدين", "عايز اكل مصري", "ابي اذبح خروف في العيد واوزع لحمه"])
+      expect(score(t), t).toBeLessThan(22);
+  });
   it("لا يتعطل مع نص فارغ أو رموز تعبيرية", () => {
     expect(score("")).toBe(0);
     expect(score("😀😀 https://t.co/x @someone")).toBe(0);

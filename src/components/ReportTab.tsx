@@ -4,7 +4,7 @@ import { copyText } from "../lib/exports";
 import { fillScript } from "../lib/fillscript";
 import { formatDate, newId } from "../lib/format";
 import { parseHandle } from "../lib/parse";
-import { ACCOUNT_TOKEN, batches, formUrl, groupByAuthor, hasPlaceholder, REPORT_CATEGORIES, REPORT_POLICY, reportCategory, template } from "../lib/report";
+import { ACCOUNT_TOKEN, batches, clampPerReport, DSA_REASONS, EU_COUNTRIES, formUrl, groupByAuthor, hasPlaceholder, MAX_PER_REPORT, REPORT_CATEGORIES, REPORT_POLICY, reportCategory, submitSize, template } from "../lib/report";
 import type { Post, ReportJob } from "../lib/types";
 import { addLog, removeLog, suggestedCategory } from "../state/actions";
 import { openRunner, removeJobs, sendJobs, updateJob } from "../state/extension";
@@ -39,7 +39,8 @@ export function ReportTab() {
   const reported = useReported();
   const [manual, setManual] = useState("");
   const [via, setVia] = useState<"form" | "inapp">("form");
-  const [limit, setLimit] = useState<number | null>(null);
+  const [sel, setSel] = useState<Record<string, string>>({});
+  const setOpt = (id: string, v: string) => setSel((s) => ({ ...s, [id]: v }));
   const [again, setAgain] = useState(false);
   const [agreed, setAgreed] = useState("");
   const [sent, setSent] = useState<Record<string, string>>({});
@@ -72,7 +73,9 @@ export function ReportTab() {
   const eligible = scoped.filter((p) => again || !before.has(p.id));
   const excluded = scoped.length - eligible.length;
 
-  const size = !category ? 0 : category.limitFixed || category.limit === 0 ? category.limit : (limit ?? category.limit);
+  const perReport = clampPerReport(draft.perReport ?? 5);
+  const setPerReport = (n: number) => patch({ perReport: clampPerReport(n) });
+  const size = !category ? 0 : category.mode === "posts" ? submitSize(category, perReport) : category.limit;
   const mode = category?.mode === "inapp" ? "inapp" : category?.mode === "account" ? "form" : via;
   const parts: Part[] =
     !category || !handle
@@ -94,13 +97,35 @@ export function ReportTab() {
   const partId = (b: Part) => `${draft.categoryId}:${b.handle}:${b.links.join()}`;
   const isDone = (b: Part) => log.some((e) => e.id === sent[partId(b)]);
   const jobOf = (b: Part) => jobs?.find((j) => (b.ids.length ? j.tweetIds.some((id) => b.ids.includes(id)) : j.categoryId === draft.categoryId && j.username === b.handle));
-  const textFor = (h: string) => (unfinished ? "" : details.trim().replaceAll(ACCOUNT_TOKEN, h));
+  const datesOf = (list: Post[], lang: "ar" | "en") => {
+    const ts = list.map((x) => x.createdAt).sort((a, b) => a - b);
+    if (!ts.length) return "";
+    const f = (t: number) => new Date(t).toISOString().slice(0, 10);
+    return ts.length === 1 ? f(ts[0]!) : `${f(ts[0]!)}${lang === "ar" ? " إلى " : " to "}${f(ts[ts.length - 1]!)}`;
+  };
+  const autoFor = (lang: "ar" | "en") =>
+    !category
+      ? ""
+      : template(category, lang, all ? ACCOUNT_TOKEN : handle, {
+          count: all ? undefined : eligible.length,
+          when: datesOf(eligible, lang),
+          kind: kind ? (category.kinds?.find(([v]) => v === kind)?.[lang === "ar" ? 1 : 0] ?? kind) : "",
+          country: lang === "ar" ? (EU_COUNTRIES.find(([v]) => v === sel.country)?.[1] ?? sel.country) : sel.country,
+          reason: lang === "ar" ? (DSA_REASONS.find(([v]) => v === sel.reason)?.[1] ?? sel.reason) : sel.reason,
+          sub: sel.subcategory || "Other",
+        });
+  const textFor = (h: string) => (unfinished ? "" : (details.trim() || autoFor("ar")).replaceAll(ACCOUNT_TOKEN, h));
   const waiting = parts.filter((b) => !isDone(b) && !jobOf(b));
-  const missing = [!ready && "تأكيد المراجعة", unfinished && "إكمال الوصف", category?.kinds && !kind && "نوع المعلومات", category?.signature && !contact.name.trim() && "اسمك الكامل"].filter(Boolean).join("، ");
+  const missingSelects = (category?.selects ?? []).filter((x) => x.required && !sel[x.id]).map((x) => x.label);
+  const missing = [!ready && "تأكيد المراجعة", unfinished && "إكمال الوصف", category?.kinds && !kind && "نوع المعلومات", ...missingSelects, category?.signature && !contact.name.trim() && "اسمك الكامل"].filter(Boolean).join("، ");
   const setContact = (c: Partial<typeof contact>) => set((s) => ({ settings: { ...s.settings, contact: { ...s.settings.contact, ...c } } }));
   const autoSend = (list: Part[]) => {
     if (!category || missing || !list.length) return;
     const now = Date.now();
+    const options: Record<string, string> = { contentType: "Post" };
+    if (kind) options.kind = kind;
+    for (const x of category.selects ?? []) if (sel[x.id]) options[x.id] = sel[x.id];
+    if (category.subcategories && sel.reason) options.subcategory = sel.subcategory || "Other";
     const made = list.map(
       (b, i): ReportJob => ({
         id: newId(),
@@ -114,6 +139,7 @@ export function ReportTab() {
         email: contact.email.trim(),
         name: contact.name.trim(),
         kind,
+        options,
         consents: ["accurate", ...(category.consents ?? []).map((c) => c.id)],
         mode: category.mode === "account" ? "account" : "posts",
         hold: !!category.hold,
@@ -130,7 +156,7 @@ export function ReportTab() {
   const pickCategory = (id: string) => {
     if (id === draft.categoryId) return;
     patch({ categoryId: id, variantId: "" });
-    setLimit(null);
+    setSel({});
     setVia("form");
     setAllPosts(false);
     setKind("");
@@ -163,7 +189,7 @@ export function ReportTab() {
                 {suggested.has(c.id) && <span className="tag bg-amber-500/20 text-amber-200">مقترحة لـ {suggested.get(c.id)}</span>}
               </span>
               <span className="block text-xs leading-5 text-slate-400">{c.desc}</span>
-              <span className="mt-1 block text-[11px] text-slate-400">{c.mode === "inapp" ? "من داخل X" : c.mode === "account" ? "بلاغ عن الحساب" : c.limit ? `${c.limit} روابط لكل بلاغ` : "كل الروابط في بلاغ واحد"}</span>
+              <span className="mt-1 block text-[11px] text-slate-400">{c.mode === "inapp" ? "من داخل X" : c.mode === "account" ? "بلاغ عن الحساب" : c.limit ? `حتى ${c.limit} روابط في إرسال نموذج X الواحد` : "كل الروابط في بلاغ واحد"}</span>
             </button>
           ))}
         </div>
@@ -239,23 +265,28 @@ export function ReportTab() {
                       <button type="button" aria-pressed={via === "inapp"} className={`chip ${via === "inapp" ? "chip-on" : ""}`} onClick={() => pickVia("inapp")}>
                         من داخل X (منشوراً منشوراً)
                       </button>
-                      {mode === "form" && !category.limitFixed && category.limit > 0 && (
+                      {mode === "form" && (
                         <label className="ms-auto flex items-center gap-2 text-xs text-slate-400">
-                          روابط لكل بلاغ
+                          تغريدات في البلاغ الواحد
                           <input
                             type="number"
                             min={1}
-                            max={category.limit}
+                            max={MAX_PER_REPORT}
                             className="field w-20 py-1"
-                            value={size}
+                            value={perReport}
                             onChange={(e) => {
-                              setLimit(Math.min(category.limit, Math.max(1, Math.floor(Number(e.target.value)) || 1)));
+                              setPerReport(Number(e.target.value));
                               rebase();
                             }}
                           />
                         </label>
                       )}
                     </div>
+                  )}
+                  {mode === "form" && category.mode === "posts" && category.limit > 0 && perReport > category.limit && (
+                    <p className="text-xs leading-6 text-slate-400">
+                      نموذج X يقبل حتى {category.limit} روابط في الإرسال الواحد، لذا سيُقسَّم بلاغك ({perReport} تغريدة) تلقائياً إلى دفعات من {category.limit} روابط تُرسل بالتتابع في الطابور نفسه.
+                    </p>
                   )}
                   {matching.length > 0 && matching.length < mine.length && category.mode !== "account" && (
                     <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-line p-3 text-xs leading-6 text-slate-400">
@@ -278,17 +309,55 @@ export function ReportTab() {
                         <label htmlFor="details" className="text-xs text-slate-400">
                           وصف ما يحدث (بكلماتك)
                         </label>
-                        <button type="button" className="btn btn-sm ms-auto" onClick={() => setDetails(template(category, "ar", all ? ACCOUNT_TOKEN : handle))}>
-                          قالب عربي
+                        <button type="button" className="btn btn-sm ms-auto" onClick={() => setDetails(autoFor("ar"))}>
+                          وصف قوي جاهز (عربي)
                         </button>
-                        <button type="button" className="btn btn-sm" onClick={() => setDetails(template(category, "en", all ? ACCOUNT_TOKEN : handle))}>
-                          English template
+                        <button type="button" className="btn btn-sm" onClick={() => setDetails(autoFor("en"))}>
+                          Strong English text
                         </button>
                       </div>
-                      <textarea id="details" dir="auto" className="field min-h-28" value={details} onChange={(e) => setDetails(e.target.value)} />
+                      <textarea id="details" dir="auto" className="field min-h-28" value={details} onChange={(e) => setDetails(e.target.value)} placeholder={autoFor("ar")} />
+                      {!details.trim() && (
+                        <p className="mt-1 text-xs leading-6 text-slate-400">
+                          اتركه فارغاً ليُرسل الوصف الجاهز التالي كما هو مخصص لفئته وعدد منشوراته وتواريخها، أو اكتب بنفسك:
+                          <span className="mt-1 block max-h-44 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-ink/60 p-2">{autoFor("ar")}</span>
+                        </p>
+                      )}
                       {all && <p className="mt-1 text-xs text-slate-400">الوصف نفسه يُرسل لكل حساب، ويحل اسم الحساب محل {ACCOUNT_TOKEN}.</p>}
                       {unfinished && <p className="mt-1 text-xs text-amber-300">استبدل النص بين القوسين [ ] بوصفك، وإلا فلن يُنسخ الوصف.</p>}
                     </div>
+                  )}
+                  {mode === "form" &&
+                    category.selects?.map((x) => (
+                      <label key={x.id} className="block max-w-sm">
+                        <span className="label">
+                          {x.label}
+                          {!x.required && " (اختياري)"}
+                        </span>
+                        <select className="field" value={sel[x.id] ?? ""} onChange={(e) => setOpt(x.id, e.target.value)}>
+                          <option value="">{x.required ? "اختر" : "بدون تحديد"}</option>
+                          {x.options.map(([v, l]) => (
+                            <option key={v} value={v}>
+                              {l}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  {mode === "form" && category.subcategories && sel.reason && (
+                    <label className="block max-w-sm">
+                      <span className="label">التصنيف الفرعي (يظهر في النموذج بعد اختيار السبب القانوني)</span>
+                      <select className="field" value={sel.subcategory ?? ""} onChange={(e) => setOpt("subcategory", e.target.value)}>
+                        <option value="">أخرى (Other)</option>
+                        {(category.subcategories[sel.reason] ?? [])
+                          .filter((x) => x !== "Other")
+                          .map((x) => (
+                            <option key={x} value={x}>
+                              {x}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
                   )}
                   {mode === "form" && category.kinds && (
                     <label className="block max-w-sm">
@@ -417,7 +486,7 @@ export function ReportTab() {
                                   <button type="button" className="btn" disabled={!ready || !text} onClick={() => copy(text, "نُسخ الوصف")}>
                                     الوصف
                                   </button>
-                                  <button type="button" className="btn" disabled={!ready} onClick={() => copy(fillScript({ username: b.handle, links: b.links, details: text }), "نُسخ سكربت التعبئة")}>
+                                  <button type="button" className="btn" disabled={!ready} onClick={() => copy(fillScript({ username: b.handle, links: b.links, details: text, kind, options: Object.fromEntries([["contentType", "Post"], ...(kind ? [["kind", kind]] : []), ...(category.selects ?? []).filter((x) => sel[x.id]).map((x) => [x.id, sel[x.id]!]), ...(category.subcategories && sel.reason ? [["subcategory", sel.subcategory || "Other"]] : [])]) }), "نُسخ سكربت التعبئة")}>
                                     سكربت التعبئة
                                   </button>
                                 </>

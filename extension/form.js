@@ -15,6 +15,8 @@ const count = (k) => {
 };
 
 let used = false; // أُرسل من هذه الصفحة أو تُخطّي فيها بلاغ، فيلزم تحميلها من جديد
+let returned = false; // عُرضت لوحة الانتهاء مرة، فلا تتكرر كل دورة
+const closeTab = () => { try { api.runtime.sendMessage({ type: "close" }); } catch {} };
 let paused = false;
 let title = "";
 const forever = () => new Promise(() => {});
@@ -122,7 +124,8 @@ async function work(job) {
     const done = await X.fill(job, round > 0 && soft === 0);
     let a = await emailStep(job);
     if (a === "ok" && job.mode === "posts" && !done.links) a = await ask(job, "لم أجد خانة الروابط. ألصقها بنفسك ثم تابع.", [["متابعة", "go"], SKIP], job.links);
-    if (a === "ok" && job.hold) a = await ask(job, "عُبّئت الحقول. هذا البلاغ إقرار قانوني، فراجعه وأرسله بنفسك ثم أكّد هنا.", [["أرسلته", "sent"], SKIP]);
+    if (a === "ok" && done.missingOptions?.length && !job.hold) a = await ask(job, "لم أستطع تحديد بعض خيارات النموذج. حدّدها في الصفحة ثم تابع الإرسال.", [["متابعة الإرسال", "go"], SKIP], done.missingOptions.map((m) => `• ${m}`));
+    if (a === "ok" && job.hold) a = await ask(job, "عُبّئت الحقول. هذا البلاغ إقرار قانوني، فراجعه وأرسله بنفسك ثم أكّد هنا.", [["أرسلته", "sent"], SKIP], (done.missingOptions ?? []).map((m) => `لم يُحدَّد: ${m}`));
     if (a === "sent") return finish(job, "sent");
     if (a === "skip") return finish(job, "skipped", "تخطيته");
     if (a === "gone" || a === "changed" || a === "sent-elsewhere") return void (used = true);
@@ -137,6 +140,23 @@ async function work(job) {
       slow = true;
     });
     if (result.state === "sent") return finish(job, "sent");
+    if (result.state === "moved") {
+      // نقلنا X إلى صفحة أخرى (دخول أو رئيسية) قبل رؤية نتيجة: نرجع إلى نموذج هذا البلاغ نفسه
+      const key = `xrd-moved-try:${job.id}`;
+      const tries = +(sessionStorage.getItem(key) || 0);
+      if (tries < 2) {
+        sessionStorage.setItem(key, String(tries + 1));
+        await save(job, { state: "wait" });
+        say("نقلتني الصفحة بعيداً عن النموذج. أعود إلى نموذج هذا البلاغ…");
+        location.assign(job.url);
+        return forever();
+      }
+      const m = await ask(job, "نقل X الصفحة بعيداً عن النموذج ولم تصل رسالة نتيجة. ماذا حدث؟", [["نعم، وصل البلاغ", "sent"], ["أعد من النموذج", "retry"], SKIP]);
+      if (m === "sent") return finish(job, "sent");
+      if (m === "skip") return finish(job, "skipped", "تخطيته");
+      if (m === "retry") { await save(job, { state: "wait" }); location.assign(job.url); return forever(); }
+      return void (used = true);
+    }
     if (result.state === "early" && soft < 20) {
       soft++;
       await save(job, { state: "wait" });
@@ -178,17 +198,26 @@ async function run() {
     await awake(open.length > 0);
     if (!open.length) {
       // قد يُحمَّل النموذج قبل أن تصل البلاغات من الأداة، وقد تُضاف بلاغات بعد الانتهاء
-      if (++idle === 8 && done)
+      if (++idle === 8 && done && !returned) {
+        returned = true;
+        let back = false;
+        const summary = `أُرسل ${tally.sent}${tally.skipped ? ` · تُخطي ${tally.skipped}` : ""}. النتائج في سجل الأداة.`;
         X.panel({
           title: "انتهى الطابور",
           tone: tally.skipped ? "warn" : "good",
-          text: `أُرسل ${tally.sent}${tally.skipped ? ` · تُخطي ${tally.skipped}` : ""}. النتائج في سجل الأداة.`,
-          buttons: [["إغلاق والعودة", () => api.runtime.sendMessage({ type: "close" }), true]],
+          text: `${summary} سأغلق تبويب النموذج وأعود إلى الأداة بعد 5 ثوانٍ.`,
+          buttons: [
+            ["إغلاق والعودة الآن", () => { back = true; closeTab(); }, true],
+            ["إبقَ هنا", () => { back = true; X.panel({ title: "انتهى الطابور", text: `${summary} بقيت في هذا التبويب؛ أغلقه متى شئت أو أضف بلاغات جديدة من الأداة.`, buttons: [["إغلاق والعودة", closeTab, true]] }); }],
+          ],
         });
+        setTimeout(() => { if (!back) closeTab(); }, 5000);
+      }
       await X.sleep(500);
       continue;
     }
     idle = 0;
+    returned = false;
     const job = open[0];
     title = `${done + 1} من ${done + open.length} · ${job.title}`;
     if (used) {

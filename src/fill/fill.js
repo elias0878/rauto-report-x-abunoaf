@@ -8,17 +8,17 @@ function xrdEngine() {
   const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
   const byIds = (ids) => (ids || "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent).join(" ");
   const nameOf = (el) => (el.name || el.id || "").split("@").pop();
-  const labelOf = (el) => clean([...(el.labels ?? [])].map((l) => l.textContent).join(" ") || byIds(el.getAttribute("aria-labelledby")) || el.getAttribute("aria-label") || el.placeholder);
+  const labelOf = (el) => clean([...(el.labels ?? [])].map((l) => l.textContent).join(" ") || byIds(el.getAttribute("aria-labelledby")) || el.getAttribute("aria-label") || el.closest?.("label")?.textContent || el.placeholder);
 
   const ROLES = {
-    links: { tag: "TEXTAREA", name: /media-?id|reported[-_]?content|reported[-_]?url/i, text: /content that might be violating|one url per line|links? to (the )?(posts?|content)/ },
+    links: { tag: "TEXTAREA", name: /media-?id|reported[-_]?content|reported[-_]?url|infringing/i, text: /content that might be violating|one url per line|links? to (the )?(posts?|content)|url\(s\) to the infringing|infringing material/ },
     user: { tag: "INPUT", name: /reported_?(screen|user)/i, text: /account you are reporting|username of the (reported|violating)|reported account/ },
-    details: { tag: "TEXTAREA", name: /description|details/i, text: /more details|what's happening|additional (details|information)/ },
+    details: { tag: "TEXTAREA", name: /description|details/i, text: /more details|what's happening|additional (details|information)|describe infringement|description of the infringement/ },
     signature: { tag: "INPUT", name: /signature|^name$/i, text: /^signature|your full name/ },
   };
   // إقرارات لا تُحدَّد إلا إذا وافق عليها المستخدم في الأداة. أي إقرار آخر يُترك له
   const CONSENTS = {
-    accurate: /i confirm that the information provided in this form is accurate|good faith belief that the information and allegations i provided are accurate/,
+    accurate: /i confirm that the information provided in this form is accurate|good faith belief that the information and allegations i provided are accurate|above information is true and accurate/,
     authorized: /private personal information of myself or someone i am authorized to represent/,
     nonconsent: /intimate visual depiction\(s\) identified above were published without/,
   };
@@ -58,9 +58,111 @@ function xrdEngine() {
   }
   const on = (el) => el.getAttribute("aria-checked") === "true";
 
-  /** مرور واحد على الحقول. يعيد true إذا غيّر شيئاً. مع keep لا يلمس ما فيه نص، فلا يضيع تعديل المستخدم. */
-  function pass(job, keep) {
+  // مطابقة قيمة خيار مع نص ظاهر: تام، ثم بادئة/احتواء، ثم اشتمال كل كلمات القيمة
+  const normVal = (v) => clean(v).replace(/[\s.:,;-]+$/u, "").trim();
+  function valScore(want, text) {
+    const a = normVal(want), b = normVal(text);
+    if (!a || !b) return -1;
+    if (a === b) return 100;
+    if (b.startsWith(a) || a.startsWith(b)) return 80;
+    if (b.includes(a)) return 70;
+    const words = a.split(" ").filter((w) => w.length > 1);
+    const set = new Set(b.split(" "));
+    return words.length > 1 && words.every((w) => set.has(w)) ? 60 : -1;
+  }
+  const bestOf = (want, els, textOf) => {
+    let best = null, score = -1;
+    for (const el of els) { const sc = valScore(want, textOf(el)); if (sc > score) { score = sc; best = el; } }
+    return score >= 60 ? { el: best, score } : null;
+  };
+  // أنماط حقول الخيارات بحسب مفاتيح job.options
+  const FIELDS = {
+    contentType: /content type being reported|content_type/i,
+    country: /violates the laws in|countries__c|country/i,
+    reason: /legal reason|reported_reason__c(?!_subcategory)/i,
+    subcategory: /subcategory|reported_reason_subcategory/i,
+    kind: /includes \(select one\)|sharing private content|select one/i,
+    workType: /type of copyrighted work/i,
+  };
+  const groupLabel = (g) => clean(byIds(g.getAttribute("aria-labelledby")) || g.getAttribute("aria-label") || g.querySelector(":scope > label, :scope legend")?.textContent || g.closest("div")?.querySelector(":scope > label")?.textContent || [...g.querySelectorAll("input")].map((i) => nameOf(i)).join(" "));
+  const comboHidden = (b) => b.closest("div")?.querySelector("input[name*='@'], input[type=hidden]");
+
+  /** يعيد ok إذا تحدد الخيار، وfail إذا وجد الحقل ولم يتحدد، وabsent إذا لم يظهر الحقل بعد */
+  function pickRadio(value, fieldRe) {
+    let present = false;
+    for (const g of root().querySelectorAll("[role=radiogroup]")) {
+      if (!shown(g)) continue;
+      const gl = `${groupLabel(g)} ${[...g.querySelectorAll("input")].map((i) => nameOf(i)).join(" ")}`;
+      if (fieldRe && !fieldRe.test(gl)) continue;
+      present = true;
+      const hit = bestOf(value, [...g.querySelectorAll("[role=radio]")], (r) => labelOf(r) || (r.closest("label")?.textContent ?? ""));
+      if (hit) { if (on(hit.el)) return { r: "ok", c: false }; (hit.el.closest("label") ?? hit.el).click(); return { r: "ok", c: true }; }
+    }
+    const natives = [...root().querySelectorAll("input[type=radio]")].filter((i) => shown(i) && i.getAttribute("aria-hidden") !== "true");
+    for (const input of natives) {
+      const gl = `${clean(input.labels?.[0]?.textContent || input.closest("label")?.textContent || "")} ${nameOf(input)}`;
+      if (fieldRe && !fieldRe.test(gl)) continue;
+      present = true;
+      if (valScore(value, gl) >= 60) return input.checked ? { r: "ok", c: false } : (input.click(), { r: "ok", c: true });
+    }
+    return { r: present ? "fail" : "absent", c: false };
+  }
+  function pickSelect(value, fieldRe) {
+    let present = false;
+    for (const sel of root().querySelectorAll("select")) {
+      if (!shown(sel)) continue;
+      const gl = `${labelOf(sel)} ${nameOf(sel)}`;
+      if (fieldRe && !fieldRe.test(gl)) continue;
+      present = true;
+      const hit = bestOf(value, [...sel.options], (o) => `${o.text} ${o.value}`);
+      if (hit) {
+        const c = sel.selectedIndex !== hit.el.index;
+        if (c) { sel.selectedIndex = hit.el.index; sel.dispatchEvent(new Event("input", { bubbles: true })); sel.dispatchEvent(new Event("change", { bubbles: true })); }
+        return { r: "ok", c };
+      }
+    }
+    return { r: present ? "fail" : "absent", c: false };
+  }
+  const comboDone = new Set();
+  async function pickCombo(value, fieldRe, key) {
+    let present = false;
+    for (const b of [...root().querySelectorAll("[role=combobox]")].filter(shown)) {
+      const hidden = comboHidden(b);
+      const gl = `${labelOf(b)} ${nameOf(b)} ${nameOf(hidden || b)}`;
+      if (fieldRe && !fieldRe.test(gl)) continue;
+      present = true;
+      if (valScore(value, b.textContent) >= 60 || valScore(value, hidden?.value) >= 60) return { r: "ok", c: false };
+      if (comboDone.has(`${key}:${value}`)) return { r: "ok", c: false };
+      b.click();
+      let hit = null;
+      for (let i = 0; i < 16 && !hit; i++) {
+        await sleep(150);
+        const opts = [...document.querySelectorAll("[role=option], [role=listbox] > *, [data-slot=option]")].filter((o) => shown(o) && !o.closest(`#${PANEL}`));
+        hit = bestOf(value, opts, (o) => o.textContent);
+      }
+      if (!hit) { b.click(); return { r: "fail", c: true }; }
+      (hit.el.closest("label, button, li, div") ?? hit.el).click();
+      await sleep(300);
+      if (valScore(value, b.textContent) >= 60 || valScore(value, comboHidden(b)?.value) >= 60 || (comboHidden(b)?.value ?? "")) { comboDone.add(`${key}:${value}`); return { r: "ok", c: true }; }
+    }
+    return { r: present ? "fail" : "absent", c: false };
+  }
+  /** يحدد خياراً واحداً بأي عنصر يعرضه النموذج: راديو ثم قائمة أصلية ثم منسدلة */
+  async function pickOption(key, value) {
+    const fieldRe = FIELDS[key];
+    const r = pickRadio(value, fieldRe);
+    if (r.r === "ok") return r;
+    const s2 = pickSelect(value, fieldRe);
+    if (s2.r === "ok") return s2;
+    const c = await pickCombo(value, fieldRe, key);
+    if (c.r === "ok" || c.r === "fail") return c;
+    return r.r === "fail" ? { r: "fail", c: r.c } : c;
+  }
+
+  /** مرور واحد على الحقول. يعيد {changed, missing}. مع keep لا يلمس ما فيه نص، فلا يضيع تعديل المستخدم. */
+  async function pass(job, keep) {
     let changed = false;
+    const missing = [];
     const values = { links: job.links.join("\n"), user: `@${job.username}`, details: job.details, signature: job.name };
     for (const role of Object.keys(values)) {
       const el = values[role] && find(role);
@@ -68,27 +170,31 @@ function xrdEngine() {
       setText(el, values[role]);
       changed = true;
     }
-    if (job.kind)
-      for (const el of root().querySelectorAll("[role=radio]"))
-        if (labelOf(el) === clean(job.kind) && !on(el) && !(keep && [...el.closest("[role=radiogroup]").querySelectorAll("[role=radio]")].some(on))) {
-          el.click();
-          changed = true;
-        }
+    const opts = { ...(job.options ?? {}), ...(job.kind ? { kind: job.kind } : {}) };
+    for (const [keyOption, value] of Object.entries(opts)) {
+      if (!value) continue;
+      const r = await pickOption(keyOption, value);
+      if (r.c) changed = true;
+      if (r.r === "fail") missing.push(`${keyOption}: ${value}`);
+    }
     for (const el of root().querySelectorAll("[role=checkbox]"))
       if (!on(el) && (job.consents ?? []).some((id) => CONSENTS[id]?.test(labelOf(el)))) {
         el.click();
         changed = true;
       }
-    return changed;
+    return { changed, missing };
   }
   /** يكرر التعبئة حتى تثبت القيم نحو ثانية، لأن X قد يمسحها وهو يجهّز الصفحة أو يُظهر حقولاً جديدة. */
   async function fill(job, keep = false) {
+    let missing = [];
     for (let calm = 0, i = 0; calm < 4 && i < 60; i++) {
-      calm = pass(job, keep) ? 0 : calm + 1;
+      const r = await pass(job, keep);
+      missing = r.missing;
+      calm = r.changed ? 0 : calm + 1;
       await sleep(250);
     }
     const box = find("links");
-    return { links: !!box?.value.trim(), user: !!find("user")?.value.trim(), details: !job.details || !!find("details")?.value.trim() };
+    return { links: !!box?.value.trim(), user: !!find("user")?.value.trim(), details: !job.details || !!find("details")?.value.trim(), missingOptions: missing };
   }
 
   /** الحقول التي رفضها X، مع سبب الرفض كما كتبه. */
@@ -131,7 +237,8 @@ function xrdEngine() {
         await sleep(200);
         if (early) return { state: "early" };
         const heard = said.map(clean).join("\n");
-        if (location.pathname !== path || SENT.test(heard)) return { state: "sent" };
+        if (SENT.test(heard)) return { state: "sent" };
+        if (location.pathname !== path) return /thank|success|confirm|received|submitted/i.test(location.pathname) ? { state: "sent" } : { state: "moved" };
         const refused = said.find((s) => REFUSED.test(clean(s)));
         if (refused) return { state: "refused", message: refused.replace(/\s*\n\s*/g, " · ").slice(0, 200) };
         const busy = button()?.getAttribute("aria-busy") === "true";

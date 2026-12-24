@@ -5,7 +5,7 @@ import { parsePostsJson, postsCsv, toHtml, toJson } from "../../src/lib/exports"
 import { fillScript } from "../../src/lib/fillscript";
 import { activeFilters, DEFAULT_FILTERS, filterPosts, findCopies, type FilterContext } from "../../src/lib/filters";
 import { kindOf, mergePosts, parseHandle, parsePostIds } from "../../src/lib/parse";
-import { batches, formUrl, hasPlaceholder, REPORT_CATEGORIES, reportCategory, template } from "../../src/lib/report";
+import { batches, clampPerReport, EU_COUNTRIES, formUrl, hasPlaceholder, MAX_PER_REPORT, REPORT_CATEGORIES, reportCategory, submitSize, template } from "../../src/lib/report";
 import { highlightRegex, normalizeArabic, splitKeywords } from "../../src/lib/text";
 import { post } from "./helper";
 
@@ -106,8 +106,48 @@ describe("البلاغ", () => {
   it("يبني رابط النموذج والقالب", () => {
     const c = reportCategory("abuse")!;
     expect(formUrl(c, "me")).toBe("https://help.x.com/en/forms/safety-and-sensitive-content/abuse/me");
-    expect(hasPlaceholder(template(c, "ar", "a"))).toBe(true);
+    // القوالب الجاهزة كاملة وقوية لكل فئة، وقابلة للتعديل، ولا يتبقى فيها قوسان يُملآن
+    for (const cat of REPORT_CATEGORIES) {
+      for (const lang of ["ar", "en"] as const) {
+        const t = template(cat, lang, "someone", { count: 7, when: "2026-01-01 إلى 2026-02-01", kind: "Contact Information (such as personal email address or phone number)", reason: "Cyber violence", country: "Germany", sub: "Cyber harassment" });
+        expect(t.length).toBeLessThanOrEqual(1000); // حد خانة التفاصيل في النماذج
+        expect(hasPlaceholder(t)).toBe(false);
+      }
+      expect(template(cat, "ar", "someone")).toContain("someone");
+    }
+    expect(hasPlaceholder("اكتب هنا [وصفك]")).toBe(true);
     expect(hasPlaceholder("وصفي")).toBe(false);
+  });
+  it("نموذج DSA الأوروبي بكل خياراته", () => {
+    const dsa = reportCategory("dsa")!;
+    expect(dsa.eu).toBe(true);
+    expect(formUrl(dsa, "")).toContain("dsa/report?content_type=post");
+    expect(EU_COUNTRIES).toHaveLength(28);
+    expect(EU_COUNTRIES[0]).toEqual(["Austria", "النمسا"]);
+    const country = dsa.selects!.find((x) => x.id === "country")!;
+    const reason = dsa.selects!.find((x) => x.id === "reason")!;
+    expect(country.options).toHaveLength(28);
+    expect(reason.options).toHaveLength(15);
+    expect(reason.required).toBe(true);
+    expect(country.required).toBe(true);
+    for (const [value] of reason.options) {
+      const subs = dsa.subcategories![value];
+      expect(subs?.length).toBeGreaterThan(0);
+      expect(subs).toContain("Other");
+    }
+    expect(reportCategory("cse")!.limit).toBe(300);
+    expect(reportCategory("copyright")!.variants?.map((v) => v.id)).toEqual(["owner", "rep", "none"]);
+    expect(reportCategory("copyright")!.selects![0].options.map(([v]) => v)).toContain("Text");
+  });
+  it("عدد تغريدات البلاغ حتى 1000 مع احترام حد نموذج X", () => {
+    expect(MAX_PER_REPORT).toBe(1000);
+    expect(clampPerReport(0)).toBe(5);
+    expect(clampPerReport(5000)).toBe(1000);
+    expect(submitSize(reportCategory("abuse")!, 1000)).toBe(5);
+    expect(submitSize(reportCategory("abuse")!, 2)).toBe(2);
+    expect(submitSize(reportCategory("dsa")!, 1000)).toBe(5);
+    expect(submitSize(reportCategory("cse")!, 1000)).toBe(300);
+    expect(batches([1, 2, 3], submitSize(reportCategory("cse")!, 1000))).toEqual([[1, 2, 3]]);
   });
   it("كل إقرار تطلبه الفئات معروف في محرّك التعبئة", () => {
     const engine = readFileSync(new URL("../../src/fill/fill.js", import.meta.url), "utf8");
