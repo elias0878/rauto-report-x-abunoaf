@@ -4,7 +4,7 @@ import { copyText } from "../lib/exports";
 import { fillScript } from "../lib/fillscript";
 import { formatDate, newId } from "../lib/format";
 import { parseHandle } from "../lib/parse";
-import { ACCOUNT_TOKEN, batches, clampPerReport, DSA_REASONS, EU_COUNTRIES, formUrl, groupByAuthor, hasPlaceholder, MAX_PER_REPORT, REPORT_CATEGORIES, REPORT_POLICY, reportCategory, submitSize, template } from "../lib/report";
+import { ACCOUNT_TOKEN, batches, clampPerReport, DSA_REASONS, EU_COUNTRIES, formUrl, groupByAuthor, hasPlaceholder, MAX_PER_REPORT, REPORT_CATEGORIES, REPORT_POLICY, reportCategory, submitSize, template, type ReportCategory } from "../lib/report";
 import type { Post, ReportJob } from "../lib/types";
 import { addLog, removeLog, suggestedCategory } from "../state/actions";
 import { openRunner, removeJobs, sendJobs, updateJob } from "../state/extension";
@@ -142,6 +142,7 @@ export function ReportTab() {
         options,
         consents: ["accurate", ...(category.consents ?? []).map((c) => c.id)],
         mode: category.mode === "account" ? "account" : "posts",
+        limit: category.limit,
         hold: !!category.hold,
         categoryId: category.id,
         tweetIds: b.ids,
@@ -166,6 +167,16 @@ export function ReportTab() {
     setVia(v);
     rebase();
   };
+  const catCard = (c: ReportCategory) => (
+    <button key={c.id} type="button" aria-pressed={draft.categoryId === c.id} onClick={() => pickCategory(c.id)} className={`rounded-xl border p-3 text-start transition-colors ${draft.categoryId === c.id ? "border-sky-500 bg-sky-500/10" : "border-line bg-ink/60 hover:border-slate-500"}`}>
+      <span className="flex items-center gap-2 text-sm font-bold">
+        {c.title}
+        {suggested.has(c.id) && <span className="tag bg-amber-500/20 text-amber-200">مقترحة لـ {suggested.get(c.id)}</span>}
+      </span>
+      <span className="block text-xs leading-5 text-slate-400">{c.desc}</span>
+      <span className="mt-1 block text-[11px] text-slate-400">{c.mode === "inapp" ? "من داخل X" : c.mode === "account" ? "بلاغ عن الحساب" : c.limit ? `حد نموذج X المعلن: ${c.limit} روابط للإرسال` : "كل الروابط في بلاغ واحد"}</span>
+    </button>
+  );
 
   return (
     <div className="space-y-4">
@@ -181,17 +192,18 @@ export function ReportTab() {
       {!!jobs?.length && <Queue jobs={jobs} />}
 
       <Step n={1} title="ما نوع المخالفة؟">
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {REPORT_CATEGORIES.map((c) => (
-            <button key={c.id} type="button" aria-pressed={draft.categoryId === c.id} onClick={() => pickCategory(c.id)} className={`rounded-xl border p-3 text-start transition-colors ${draft.categoryId === c.id ? "border-sky-500 bg-sky-500/10" : "border-line bg-ink/60 hover:border-slate-500"}`}>
-              <span className="flex items-center gap-2 text-sm font-bold">
-                {c.title}
-                {suggested.has(c.id) && <span className="tag bg-amber-500/20 text-amber-200">مقترحة لـ {suggested.get(c.id)}</span>}
-              </span>
-              <span className="block text-xs leading-5 text-slate-400">{c.desc}</span>
-              <span className="mt-1 block text-[11px] text-slate-400">{c.mode === "inapp" ? "من داخل X" : c.mode === "account" ? "بلاغ عن الحساب" : c.limit ? `حتى ${c.limit} روابط في إرسال نموذج X الواحد` : "كل الروابط في بلاغ واحد"}</span>
-            </button>
-          ))}
+        <div className="space-y-5">
+          <div>
+            <h3 className="mb-2 text-sm font-bold text-slate-300">بلاغات السلامة والمحتوى</h3>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{REPORT_CATEGORIES.filter((c) => !c.eu).map(catCard)}</div>
+          </div>
+          <div className="rounded-2xl border border-indigo-400/30 bg-indigo-400/5 p-3">
+            <h3 className="mb-1 text-sm font-bold text-indigo-200">بلاغات أوروبا (DSA) — قسم منفصل</h3>
+            <p className="mb-3 text-xs leading-6 text-slate-400">
+              النموذج الأوروبي الرسمي لطلب إزالة المحتوى غير القانوني داخل الاتحاد الأوروبي، بجميع أقسامه وخياراته: نوع المحتوى، ودولة المخالفة (28 دولة)، والسبب القانوني (15 سبباً)، والتصنيف الفرعي الخاص بكل سبب. تُحدَّد الخيارات كلها تلقائياً في النموذج، وتفاصيل البلاغ محدودة بـ 1000 حرف. الأداة تملأ قسم المنشورات لأن المستخرَج منشورات.
+            </p>
+            <div className="grid gap-2">{REPORT_CATEGORIES.filter((c) => c.eu).map(catCard)}</div>
+          </div>
         </div>
       </Step>
 
@@ -284,8 +296,8 @@ export function ReportTab() {
                     </div>
                   )}
                   {mode === "form" && category.mode === "posts" && category.limit > 0 && perReport > category.limit && (
-                    <p className="text-xs leading-6 text-slate-400">
-                      نموذج X يقبل حتى {category.limit} روابط في الإرسال الواحد، لذا سيُقسَّم بلاغك ({perReport} تغريدة) تلقائياً إلى دفعات من {category.limit} روابط تُرسل بالتتابع في الطابور نفسه.
+                    <p className="text-xs leading-6 text-amber-300">
+                      اخترت {perReport} تغريدة في بلاغ واحد كما طلبت، وسيملأها البلاغ كاملة في نموذج واحد. تنبيه: نموذج X يُعلن حداً أقصى قدره {category.limit} روابط للإرسال، فإن رفض العدد ستسألك الإضافة تقسيمه إلى دفعات من {category.limit} روابط أو أكمل يدوياً.
                     </p>
                   )}
                   {matching.length > 0 && matching.length < mine.length && category.mode !== "account" && (

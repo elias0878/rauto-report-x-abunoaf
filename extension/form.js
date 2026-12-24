@@ -57,6 +57,23 @@ async function finish(job, state, error = "") {
   count(state === "sent" ? "sent" : "skipped");
 }
 
+/** يقسم بلاغاً أرسله المستخدم بعدد كبير إلى دفعات بحد النموذج المعلن، ويضعها في الطابور خلف الدفعة الحالية */
+async function splitJob(job, cap) {
+  const links = [...job.links];
+  const ids = Array.isArray(job.tweetIds) && job.tweetIds.length === links.length ? [...job.tweetIds] : links.map(() => "");
+  if (!cap || links.length <= cap) return false;
+  const chunks = [];
+  for (let i = 0; i < links.length; i += cap) chunks.push([links.slice(i, i + cap), ids.slice(i, i + cap)]);
+  await save(job, { links: chunks[0][0], tweetIds: chunks[0][1], state: "wait", error: "" });
+  const extra = {};
+  for (let k = 1; k < chunks.length; k++) {
+    const id = crypto.randomUUID();
+    extra[`job:${id}`] = { ...job, id, n: job.n + k / 1000, links: chunks[k][0], tweetIds: chunks[k][1], state: "wait", error: "", at: Date.now(), title: `${job.title} · دفعة ${k + 1}/${chunks.length}` };
+  }
+  if (Object.keys(extra).length) await store.set(extra);
+  return true;
+}
+
 async function emailStep(job) {
   // إذا كنت مسجّلاً في X يضع بريدك بنفسه، ولا يطلب رمزاً
   for (let i = 0; i < 10 && X.email() && !X.email().el.value; i++) await X.sleep(250);
@@ -165,15 +182,19 @@ async function work(job) {
     }
     soft = 0;
     let next;
+    const cap = job.limit && job.limit > 0 ? job.limit : 5;
+    const canSplit = job.mode === "posts" && job.links.length > cap;
+    const splitOpt = [`قسّم إلى دفعات من ${cap} روابط وأعد الإرسال`, "split"];
     if (result.state === "invalid") {
       if (round === 0) {
         await save(job, { state: "wait" });
         continue;
       }
       result.errors[0]?.el.scrollIntoView({ block: "center" });
-      next = await ask(job, "يحتاج X إلى إجابات منك. أكملها في الصفحة ثم اضغط متابعة.", [["متابعة الإرسال", "go"], SKIP], result.errors.map((e) => `• ${e.label}${e.message ? `: ${e.message}` : ""}`));
-    } else if (result.state === "refused") next = await ask(job, "رفض X الإرسال. توقفت حتى لا أكرر الطلب.", [["أعد المحاولة", "go"], SKIP], [result.message]);
+      next = await ask(job, "يحتاج X إلى إجابات منك. أكملها في الصفحة ثم اضغط متابعة.", canSplit ? [splitOpt, ["متابعة الإرسال", "go"], SKIP] : [["متابعة الإرسال", "go"], SKIP], result.errors.map((e) => `• ${e.label}${e.message ? `: ${e.message}` : ""}`));
+    } else if (result.state === "refused") next = await ask(job, "رفض X الإرسال. توقفت حتى لا أكرر الطلب.", canSplit ? [splitOpt, ["أعد المحاولة", "go"], SKIP] : [["أعد المحاولة", "go"], SKIP], [result.message]);
     else next = await ask(job, "لم تصل نتيجة من X. هل ظهرت رسالة شكر؟", [["نعم، وصل", "sent"], ["لا، أعد الإرسال", "go"], SKIP]);
+    if (next === "split") { await splitJob(job, cap); return void (used = true); }
     if (next === "sent") return finish(job, "sent");
     if (next === "skip") return finish(job, "skipped", result.message || "تخطيته");
     if (next !== "go") return void (used = true);

@@ -199,8 +199,9 @@ export const formUrl = (c: ReportCategory, variant: string) => FORMS + (c.varian
 
 /** يضبط عدد تغريدات البلاغ ضمن 1..1000 */
 export const clampPerReport = (n: number) => Math.min(MAX_PER_REPORT, Math.max(1, Math.floor(n) || DEFAULT_PER_REPORT));
-/** عدد روابط الإرسال الواحد الفعلي: لا يتجاوز حد نموذج X مهما كبر البلاغ في الأداة */
-export const submitSize = (c: ReportCategory, perReport: number) => (c.limit > 0 ? Math.min(clampPerReport(perReport), c.limit) : clampPerReport(perReport));
+/** عدد روابط الإرسال الواحد كما حدده المستخدم يدوياً بالضبط (1..1000)، حتى لو تجاوز حد النموذج المعلن (c.limit):
+ * عندها تملأ الإضافة خانة الروابط بالعدد كله في نموذج واحد، وإن رفض X العدد تعرض الإضافة تقسيمه إلى دفعات بحد النموذج. */
+export const submitSize = (_c: ReportCategory, perReport: number) => clampPerReport(perReport);
 
 export function batches<T>(items: T[], size: number): T[][] {
   if (size <= 0) return items.length ? [items] : [];

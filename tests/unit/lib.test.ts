@@ -143,10 +143,12 @@ describe("البلاغ", () => {
     expect(MAX_PER_REPORT).toBe(1000);
     expect(clampPerReport(0)).toBe(5);
     expect(clampPerReport(5000)).toBe(1000);
-    expect(submitSize(reportCategory("abuse")!, 1000)).toBe(5);
+    // العدد اليدوي يُحترم كما هو في إرسال واحد، ولا يُفرض حد النموذج المعلن عليه
+    expect(submitSize(reportCategory("abuse")!, 1000)).toBe(1000);
     expect(submitSize(reportCategory("abuse")!, 2)).toBe(2);
-    expect(submitSize(reportCategory("dsa")!, 1000)).toBe(5);
-    expect(submitSize(reportCategory("cse")!, 1000)).toBe(300);
+    expect(submitSize(reportCategory("dsa")!, 1000)).toBe(1000);
+    expect(submitSize(reportCategory("cse")!, 1000)).toBe(1000);
+    expect(Math.ceil(1000 / submitSize(reportCategory("abuse")!, 1000))).toBe(1);
     expect(batches([1, 2, 3], submitSize(reportCategory("cse")!, 1000))).toEqual([[1, 2, 3]]);
   });
   it("كل إقرار تطلبه الفئات معروف في محرّك التعبئة", () => {

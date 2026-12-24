@@ -71,6 +71,8 @@ export interface ReportJob {
   options?: Record<string, string>;
   consents: string[];
   mode: "posts" | "account";
+  /** حد النموذج المعلن من الروابط، تستخدمه الإضافة لتقسيم البلاغ عند رفض X لعدد زائد */
+  limit?: number;
   /** يعبّئ ولا يرسل: إقرار قانوني يرسله المستخدم بنفسه */
   hold: boolean;
   categoryId: string;
