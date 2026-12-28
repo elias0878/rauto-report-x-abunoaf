@@ -11,6 +11,16 @@ export interface Job {
   added: number;
   pages: number;
   progress: [number, number] | null;
+  /** تعمل على خادم الأداة وتكمل بعد إغلاق الصفحة */
+  server?: boolean;
+}
+export interface SyncStatus {
+  available: boolean | null;
+  rev: number;
+  updatedAt: number | null;
+  pushing: boolean;
+  /** عدد دفعات مهام الخادم المستوردة محلياً (لتنبيه الشاشات المعتمدة على الأرشيف) */
+  imports: number;
 }
 export interface Notice {
   type: "success" | "warning" | "error";
@@ -70,12 +80,14 @@ export interface State {
   jobs: ReportJob[] | null;
   sessionExpired: boolean;
   storageFailed: boolean;
+  sync: SyncStatus;
 }
 
 const LOG_KEY = "xrd.reportLog.v1";
 const BLUR_KEY = "xrd.blur.v1";
 const SETTINGS_KEY = "xrd.settings.v2";
 const XBROWSER_KEY = "xrd.xBrowser.v1";
+const DRAFT_KEY = "xrd.draft.v1";
 function read<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem(key);
@@ -113,17 +125,27 @@ let state: State = {
   cases: [],
   log: Array.isArray(log) ? log : [],
   settings: { blur: read(BLUR_KEY, true), custom: [], ignore: [], learn: true, contact: { email: "", name: "" }, ...read<Partial<Settings>>(SETTINGS_KEY, {}) },
-  draft: { categoryId: "", variantId: "", handle: "", details: {}, perReport: 5 },
+  draft: { categoryId: "", variantId: "", handle: "", details: {}, perReport: 5, ...read<Partial<ReportDraft>>(DRAFT_KEY, {}) },
   x: null,
   xBrowser: read(XBROWSER_KEY, null),
   extension: null,
   jobs: null,
   sessionExpired: false,
   storageFailed: false,
+  sync: { available: null, rev: 0, updatedAt: null, pushing: false, imports: 0 },
 };
 const listeners = new Set<() => void>();
 
 export const get = () => state;
+
+/** خطاف يسجّله نظام المزامنة ليرفع التعديلات إلى الخادم (تجنباً لدورة استيراد). */
+let mutateHook: (() => void) | null = null;
+export const setMutateHook = (fn: (() => void) | null) => {
+  mutateHook = fn;
+};
+
+const SYNCED_KEYS = ["log", "settings", "xBrowser", "draft", "filters", "decisions", "reviews", "cases"] as const;
+
 export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   const next = typeof patch === "function" ? patch(state) : patch;
   const prev = state;
@@ -131,7 +153,9 @@ export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   if (state.log !== prev.log) write(LOG_KEY, state.log);
   if (state.settings !== prev.settings) write(SETTINGS_KEY, state.settings);
   if (state.xBrowser !== prev.xBrowser) write(XBROWSER_KEY, state.xBrowser);
+  if (state.draft !== prev.draft) write(DRAFT_KEY, state.draft);
   for (const l of listeners) l();
+  if (SYNCED_KEYS.some((k) => state[k] !== prev[k])) mutateHook?.();
 }
 export function subscribe(listener: () => void) {
   listeners.add(listener);

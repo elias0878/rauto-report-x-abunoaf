@@ -5,6 +5,7 @@ import { boot, extractLinks } from "./state/actions";
 import { initAnalysis } from "./state/analysis";
 import { initExtension } from "./state/extension";
 import { set } from "./state/store";
+import { initSync, resumeServerJobs } from "./state/sync";
 import { initX } from "./state/xaccount";
 import "./styles.css";
 
@@ -21,7 +22,10 @@ initAnalysis();
 initExtension();
 createRoot(document.getElementById("root")!).render(<App shared={ids.length ? shared : ""} />);
 
-void boot().then(() => {
+void boot().then(async () => {
+  // مزامنة الحساب من الخادم، ثم استئناف مهام الخادم الجارية واستيراد نتيجتها
+  await initSync().catch(() => {});
+  void resumeServerJobs();
   if (ids.length) void extractLinks(ids);
 });
 initX(() => set({ sessionExpired: true }));

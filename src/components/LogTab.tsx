@@ -14,6 +14,7 @@ const LOG_VISIBLE = 300;
 
 export function LogTab() {
   const log = useStore((s) => s.log);
+  const imports = useStore((s) => s.sync.imports);
   const busy = useStore((s) => !!s.job);
   const [records, setRecords] = useState<ProfileRecord[] | null>(null);
   const [loose, setLoose] = useState(0);
@@ -25,7 +26,8 @@ export function LogTab() {
   };
   useEffect(() => {
     load().catch(() => setRecords([]));
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imports]);
   const removeArchive = async (key: string) => {
     await db.removeAccount(key);
     await load();

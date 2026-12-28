@@ -1,6 +1,7 @@
 import { categoryName, reportCategoryFor } from "../analyzer/rules";
 import * as api from "../lib/api";
 import * as db from "../lib/db";
+import * as syncapi from "../lib/syncapi";
 import { DEFAULT_FILTERS } from "../lib/filters";
 import { errorText, newId } from "../lib/format";
 import { kindOf, mergePosts } from "../lib/parse";
@@ -88,6 +89,69 @@ async function run(label: string, work: (t: Task) => Promise<Notice>) {
 }
 export const stopJob = () => controller?.abort();
 
+/** هل مهام الخادم مفعّلة على هذا النشر؟ انتهاء جلسة الأداة يمر كما هو ليظهر تنبيه الدخول. */
+async function serverJobsOk(): Promise<boolean> {
+  try {
+    return await syncapi.syncAvailable();
+  } catch (e) {
+    if (e instanceof api.ApiError && e.code === "app_session") throw e;
+    return false;
+  }
+}
+
+/**
+ * يصوّت على مهمة خادم حتى انتهائها، مضيفاً منشوراتها أولاً بأول.
+ * إيقاف المستخدم يوقف المهمة على الخادم أيضاً؛ أما إغلاق الصفحة فلا يوقفها.
+ */
+async function pollJob(created: syncapi.JobSnapshot, t: Task, onPosts: (posts: Post[]) => number): Promise<syncapi.ServerJob> {
+  const jobId = created.job.id;
+  const stopAndThrow = (): never => {
+    void syncapi.jobStop(jobId).catch(() => {});
+    throw new DOMException("Aborted", "AbortError");
+  };
+  set((s) => ({ job: s.job && { ...s.job, server: true } }));
+  let snap = created;
+  let processed = -1;
+  let failures = 0;
+  for (;;) {
+    if (t.signal.aborted) stopAndThrow();
+    if (snap.nextSeq !== processed) {
+      processed = snap.nextSeq;
+      if (snap.posts.length) t.page(onPosts(snap.posts));
+    }
+    if (snap.job.status !== "running") return snap.job;
+    try {
+      await api.sleep(900, t.signal);
+    } catch {
+      stopAndThrow();
+    }
+    try {
+      snap = await syncapi.jobGet(jobId, snap.nextSeq);
+      failures = 0;
+      syncapi.setJobSeq(jobId, snap.nextSeq);
+    } catch (e) {
+      if (t.signal.aborted || api.isAbort(e)) stopAndThrow();
+      if (++failures >= 6) throw e;
+      try {
+        await api.sleep(1500, t.signal);
+      } catch {
+        stopAndThrow();
+      }
+    }
+  }
+}
+
+/** يزامن مؤشرات الخطوط الزمنية المحلية مع نتيجة مهمة خادم منتهية. */
+function applyServerCursors(final: syncapi.ServerJob) {
+  if (!final.timelines) return;
+  set((s) => {
+    const cursors = { ...s.cursors };
+    for (const [name, tl] of Object.entries(final.timelines ?? {})) cursors[name as Timeline] = { cursor: tl.cursor, done: tl.status === "done" };
+    return { cursors };
+  });
+  safely(db.savePosts(ownerKey(), [], record()));
+}
+
 // ——— استخراج حساب ———
 
 /**
@@ -99,27 +163,34 @@ async function crawl(handle: string, timeline: Timeline, pages: number, known: S
   let saved = get().cursors[timeline] ?? null;
   let cursor: string | null = resume ? (saved?.cursor ?? null) : null;
   if (resume) saved = null;
-  let idle = 0;
+  let repeatStreak = 0;
   for (let i = 0; i < pages; i++) {
     const page = await api.getTimelinePage(handle, timeline, cursor, t.signal);
     if (t.signal.aborted) throw new DOMException("Aborted", "AbortError");
     for (const p of page.posts) seen.add(p.id);
-    const next = page.posts.length ? page.cursor : null;
+    const next = page.cursor;
     if (saved && page.posts.length && page.posts.every((p) => known.has(p.id))) {
       save(saved);
       t.page(addPosts(page.posts));
       if (saved.done) return;
       cursor = saved.cursor;
       saved = null;
+      repeatStreak = 0;
       continue;
     }
     // المؤشر يُسجَّل قبل addPosts، لأنها تحفظ المنشورات وسجل الحساب معاً
     save({ cursor: next, done: !next });
     const added = addPosts(page.posts);
     t.page(added);
-    idle = added ? 0 : idle + 1;
-    // المصدر يكرر الصفحة الأخيرة أحياناً، ولا نتوقف بسبب التكرار ونحن نعبر منطقة محفوظة
-    if (!next || next === cursor || (idle >= 3 && !page.posts.every((p) => known.has(p.id)))) {
+    if (!next) {
+      save({ cursor: null, done: true });
+      safely(db.savePosts(ownerKey(), [], record()));
+      return;
+    }
+    // لا نتوقف لمجرد أن الصفحة كلها مكررة أو فارغة والمؤشر يتقدم؛ التوقف الحقيقي
+    // مؤشرٌ لم يتغير مع صفر جديد مرتين متتاليتين (المصدر يعلق على الصفحة الأخيرة)
+    repeatStreak = next === cursor && added === 0 ? repeatStreak + 1 : 0;
+    if (repeatStreak >= 2) {
       save({ cursor: null, done: true });
       safely(db.savePosts(ownerKey(), [], record()));
       return;
@@ -150,28 +221,71 @@ export function extractAccount(handle: string, depth: Depth, withMedia: boolean,
     const seen = new Set<string>();
     const errors: string[] = [];
     let timelineOk = false;
-    const attempt = async (timeline: Timeline, pages: number) => {
+    // المسار الرئيسي: مهمة على الخادم تستمر بعد إغلاق الصفحة حتى النهاية.
+    // والاحتياطي (بلا مخزن دائم على الخادم) هو الزحف داخل المتصفح كما كان.
+    let usedServer = false;
+    if (await serverJobsOk()) {
       try {
-        await crawl(profile.handle, timeline, pages, known, seen, t);
-        return true;
-      } catch (e) {
-        if (api.isAbort(e)) throw e;
-        errors.push(errorText(e));
-        return false;
-      }
-    };
-    const timelines = async () => {
-      if (viaXApi) timelineOk = await attempt("xapi", XAPI_PAGES[depth]);
-      else {
-        timelineOk = await attempt("replies", PAGES[depth]);
-        // بعض الحسابات يفشل خط ردودها ويعمل خط منشوراتها
-        if (!timelineOk && !get().cursors.replies && (await attempt("posts", PAGES[depth]))) {
-          timelineOk = true;
+        const skip = (name: Timeline) => {
+          const c = old?.cursors?.[name];
+          return c ? { cursor: c.cursor, done: c.done } : null;
+        };
+        const specs = viaXApi
+          ? [{ name: "xapi", pages: XAPI_PAGES[depth], skip: skip("xapi") }]
+          : [{ name: "replies", pages: PAGES[depth], skip: skip("replies") }, ...(withMedia ? [{ name: "media", pages: MEDIA_PAGES[depth], skip: skip("media") }] : [])];
+        const created = await syncapi.jobCreate("extract", {
+          handle: profile.handle,
+          viaXApi,
+          fallbackToPosts: !viaXApi,
+          timelines: specs,
+          knownIds: archived.slice(0, 5000).map((p) => p.id),
+        });
+        usedServer = true;
+        const final = await pollJob(created, t, (posts) => {
+          for (const p of posts) seen.add(p.id);
+          return addPosts(posts);
+        });
+        if (final.status === "error" && final.error?.code === "x_missing") {
+          // كوكي X قديم بمسار ‎/api/x‎ لم يصل الخادم: الزحف الاحتياطي عبر ‎/api/x‎ يعمل به كما كان
+          usedServer = false;
           errors.length = 0;
         }
+        timelineOk = ["xapi", "replies", "posts"].some((n) => final.timelines?.[n]?.status === "done");
+        errors.push(...final.warnings);
+        if (final.status === "error" && final.error && !final.warnings.length) errors.push(final.error.message);
+        applyServerCursors(final);
+      } catch (e) {
+        if (api.isAbort(e)) throw e;
+        usedServer = false;
+        errors.length = 0;
       }
-    };
-    await Promise.all([timelines(), withMedia ? attempt("media", MEDIA_PAGES[depth]) : null]);
+    }
+    if (!usedServer) {
+      errors.length = 0;
+      timelineOk = false;
+      const attempt = async (timeline: Timeline, pages: number) => {
+        try {
+          await crawl(profile.handle, timeline, pages, known, seen, t);
+          return true;
+        } catch (e) {
+          if (api.isAbort(e)) throw e;
+          errors.push(errorText(e));
+          return false;
+        }
+      };
+      const timelines = async () => {
+        if (viaXApi) timelineOk = await attempt("xapi", XAPI_PAGES[depth]);
+        else {
+          timelineOk = await attempt("replies", PAGES[depth]);
+          // بعض الحسابات يفشل خط ردودها ويعمل خط منشوراتها
+          if (!timelineOk && !get().cursors.replies && (await attempt("posts", PAGES[depth]))) {
+            timelineOk = true;
+            errors.length = 0;
+          }
+        }
+      };
+      await Promise.all([timelines(), withMedia ? attempt("media", MEDIA_PAGES[depth]) : null]);
+    }
 
     const { posts } = get();
     const added = posts.length - archived.length;
@@ -291,10 +405,31 @@ export function extractLinks(ids: string[]) {
 
 export function search(query: string, viaXApi: boolean) {
   return run("البحث في X", async (t) => {
+    // بحث الخادم: يستمر بعد إغلاق الصفحة حتى آخر صفحة، والنتائج تصل هذا الجهاز أولاً بأول
+    if (await serverJobsOk()) {
+      const created = await syncapi.jobCreate("search", { query, source: viaXApi ? "xapi" : "free", maxPages: viaXApi ? 20 : 40 });
+      let total = 0;
+      let cleared = false;
+      const final = await pollJob(created, t, (posts) => {
+        if (!cleared && posts.length) {
+          set({ posts: [], profile: null, cursors: {}, selected: new Set(), filters: DEFAULT_FILTERS });
+          cleared = true;
+        }
+        const n = addPosts(posts);
+        total += n;
+        return n;
+      });
+      if (final.status !== "error" || final.error?.code !== "x_missing") {
+        if (final.status === "error") throw new api.ApiError(final.error?.message || "تعذّر البحث.", 503, final.error?.code || "search_unavailable");
+        if (final.status === "stopped") return { type: "warning", text: `أُوقف البحث. عُثر على ${total} منشوراً حتى الآن.` } as Notice;
+        return total ? { type: "success", text: `عُثر على ${total} منشوراً${viaXApi ? " عبر X API (آخر 7 أيام)" : ""}.` } : { type: "warning", text: "لا توجد نتائج لهذا البحث." };
+      }
+      // x_missing: كوكي X قديم لم يصل الخادم، فيعمل البحث الاحتياطي عبر ‎/api/x‎ كما كان
+    }
     let cursor: string | null = null;
     let total = 0;
     let first = true;
-    for (let i = 0; i < (viaXApi ? 1 : 5); i++) {
+    for (let i = 0; i < (viaXApi ? 20 : 40); i++) {
       const page = await api.searchPosts(query, cursor, viaXApi, t.signal);
       if (first && page.posts.length) {
         set({ posts: [], profile: null, cursors: {}, selected: new Set(), filters: DEFAULT_FILTERS });
@@ -303,8 +438,8 @@ export function search(query: string, viaXApi: boolean) {
       const added = addPosts(page.posts);
       total += added;
       t.page(added);
+      if (!page.cursor || page.cursor === cursor) break;
       cursor = page.cursor;
-      if (!cursor || !added) break;
     }
     return total ? { type: "success", text: `عُثر على ${total} منشوراً${viaXApi ? " عبر X API (آخر 7 أيام)" : ""}.` } : { type: "warning", text: "لا توجد نتائج لهذا البحث." };
   });
@@ -413,7 +548,6 @@ export function undoDecision(id: string) {
   });
   safely(db.remove("decisions", id));
 }
-
 export function aiReview(posts: Post[]) {
   const { reviews } = get();
   const todo = posts.filter((p) => p.text.trim() && !reviews.has(p.id)).slice(0, 100);

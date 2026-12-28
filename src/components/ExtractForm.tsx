@@ -72,6 +72,7 @@ export function ExtractForm({ initialLinks }: { initialLinks: string }) {
             </button>
           </div>
           <Progress label={job.label} value={job.progress ? job.progress[0] / Math.max(1, job.progress[1]) : null} />
+          {job.server && <p className="mt-2 text-xs text-slate-400">يعمل على الخادم: سيكمل حتى النهاية حتى لو أغلقت الصفحة، وستصل نتائجه إلى أرشيفك عند عودتك تلقائياً.</p>}
         </div>
       )}
       {notice && !job && (
@@ -197,7 +198,7 @@ function SearchForm({ busy }: { busy: boolean }) {
         </a>
         {canX && (
           <label className="flex items-center gap-2 text-xs text-slate-400">
-            <input type="checkbox" className="size-4 accent-sky-500" checked={viaX} onChange={(e) => setViaX(e.target.checked)} /> عبر X API (20 نتيجة، وتكلفتها حتى 0.30$)
+            <input type="checkbox" className="size-4 accent-sky-500" checked={viaX} onChange={(e) => setViaX(e.target.checked)} /> عبر X API على الخادم (حتى 2000 نتيجة في آخر 7 أيام، وتكلفتها بحسب الاستخدام)
           </label>
         )}
       </div>

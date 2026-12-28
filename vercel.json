@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "trailingSlash": false,
-  "functions": { "api/review.js": { "maxDuration": 60 } },
+  "functions": { "api/review.js": { "maxDuration": 60 }, "api/sync/job.js": { "maxDuration": 300 } },
   "headers": [
     { "source": "/assets/(.*)", "headers": [{ "key": "cache-control", "value": "public, max-age=31536000, immutable" }] },
     { "source": "/extension.xpi", "headers": [{ "key": "content-type", "value": "application/x-xpinstall" }] }

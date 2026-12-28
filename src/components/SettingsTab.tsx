@@ -10,6 +10,7 @@ import type { LogEntry } from "../lib/types";
 import { boot, termLabel, updateRules } from "../state/actions";
 import { learnWeights } from "../state/analysis";
 import { forgetExtensionAccount } from "../state/extension";
+import { pushNow } from "../state/sync";
 import { get, set, useStore, type Settings } from "../state/store";
 import { toast } from "../state/toast";
 import { connectX, disconnectX, openXLogin, saveXApp } from "../state/xaccount";
@@ -28,12 +29,52 @@ export function SettingsTab() {
   return (
     <div className="space-y-4">
       <BrowserSession />
+      <SyncSection />
       <ExtensionSection />
       <XApi />
       <Rules />
       <BackupSection />
       <AppSession />
     </div>
+  );
+}
+
+/** مزامنة إعدادات وتعديلات الحساب على الخادم، بين كل الأجهزة. */
+function SyncSection() {
+  const sync = useStore((s) => s.sync);
+  const [busy, setBusy] = useState(false);
+  const manual = async () => {
+    setBusy(true);
+    const ok = await pushNow();
+    setBusy(false);
+    toast(ok ? "تمت مزامنة بيانات الحساب مع الخادم" : "تعذّرت المزامنة الآن. بياناتك محفوظة على هذا الجهاز وستُرفع عند التعديل التالي.", ok);
+  };
+  return (
+    <Section title="مزامنة الحساب">
+      {sync.available === null && <p className="text-sm text-slate-400">جارٍ التحقق من المزامنة السحابية…</p>}
+      {sync.available === true && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="min-w-0 flex-1 text-sm text-slate-300">
+            المزامنة مفعّلة.
+            {sync.updatedAt ? ` آخر تحديث ${formatDate(sync.updatedAt)}.` : " ستُرفع بيانات هذا الجهاز الآن."}
+            {sync.pushing && " تُرفع التعديلات…"}
+          </p>
+          <button type="button" className="btn btn-sm" onClick={manual} disabled={busy || sync.pushing}>
+            <RefreshCw size={13} /> مزامنة الآن
+          </button>
+        </div>
+      )}
+      {sync.available === false && (
+        <Note tone="warning">
+          المزامنة السحابية غير مفعّلة بعد على الخادم: اربط مخزن Redis دائم من لوحة Vercel ‏(Storage ← Upstash for Redis) وستعمل المزامنة ومهام الخادم تلقائياً دون أي تغيير هنا.
+          حتى ذلك تعمل الأداة كاملة على هذا الجهاز وبياناتك محفوظة فيه.
+        </Note>
+      )}
+      <p className="text-xs leading-6 text-slate-400">
+        تُزامَن الإعدادات والقرارات والمراجعات الذكية والقضايا ومسودة البلاغ وسجل البلاغات وفلاتر القائمة داخل حساب الأداة، فتظهر تعديلاتك من أي جهاز تسجّل فيه الدخول. وعمليات الاستخراج والبحث الطويلة تعمل على
+        الخادم وتكمل حتى النهاية بعد إغلاق الصفحة، ثم تصل نتائجها إلى أرشيفك.
+      </p>
+    </Section>
   );
 }
 

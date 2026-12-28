@@ -16,6 +16,8 @@ Object.assign(process.env, {
   AI_GATEWAY_BASE: `http://localhost:${MOCK}/v1`,
   AI_GATEWAY_API_KEY: "mock",
   AI_REVIEW_MODELS: "mock/fails,mock/works",
+  XRD_MEMORY_STORE: "1",
+  FX_API_BASE: `http://localhost:${MOCK}`,
 });
 const root = new URL("../../", import.meta.url).pathname;
 const { default: middleware } = await import(`${root}middleware.js`);
@@ -69,6 +71,14 @@ createServer(async (req, res) => {
 
 // ——— X وبوابة الذكاء الوهميان ———
 let refreshCount = 0;
+// حالة fxtwitter الوهمي لمهام الخادم، يتحكم بها run.py عبر ‎/__fxctl‎
+const fxctl = { pages: 3, gone: new Set(), new: 0, down: false, delay: 0, flaky: {} };
+const BAD = { 3: "يا كلب يا حقير انت وامك", 7: "بقتلك يا كلب والله لأذبحك", 12: "يا حمار يا غبي يا تافه", 21: "يا كلب يا حقير انت وامك" };
+const rawFx = (i, h = "alpha", extra = {}) => ({
+  type: "status", id: String(2n * 10n ** 18n - BigInt(i)), text: BAD[i] ?? `صباح الخير هذا منشور عادي رقم ${i}`,
+  created_timestamp: 1790000000 - i * 600, author: { screen_name: h, name: `حساب ${h}`, avatar_url: "" },
+  likes: i, reposts: 7, replies: 2, quotes: 0, views: 900 + i, lang: "ar", possibly_sensitive: false, media: {}, ...extra,
+});
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${MOCK}`);
   const chunks = [];
@@ -94,6 +104,40 @@ createServer(async (req, res) => {
     if (r.model === "mock/fails") return json({ error: { message: "not available" } }, 404);
     const posts = JSON.parse(r.messages[1].content);
     return json({ choices: [{ message: { content: JSON.stringify({ results: posts.map((p) => ({ n: p.n, verdict: /كلب|قتل/.test(p.text) ? "violation" : "safe", category: "abuse", confidence: 90, reason: "سبب تجريبي" })) }) } }] });
+  }
+  if (url.pathname === "/__fxctl") {
+    const q = url.searchParams;
+    if (q.has("pages")) fxctl.pages = Number(q.get("pages"));
+    if (q.has("gone")) fxctl.gone = new Set((q.get("gone") || "").split(",").filter(Boolean).map(Number));
+    if (q.has("new")) fxctl.new = Number(q.get("new"));
+    if (q.has("down")) fxctl.down = q.get("down") === "1";
+    if (q.has("delay")) fxctl.delay = Number(q.get("delay"));
+    return json({ ok: true });
+  }
+  if (url.pathname === "/2/search") return json({ code: 503 }, 503);
+  const prof = url.pathname.match(/^\/2\/profile\/(\w+)$/);
+  if (prof) {
+    const h = prof[1];
+    if (h === "ghost" || h === "flaky") return json({ code: 404 }, 404);
+    return json({ code: 200, user: { screen_name: h, name: `حساب ${h}`, description: "نبذة", followers: 1500, following: 3, statuses: 9000, joined: "2020-01-01", protected: h === "locked" } });
+  }
+  const tl = url.pathname.match(/^\/2\/profile\/(\w+)\/(statuses|media)$/);
+  if (tl) {
+    const [, h, kind] = tl;
+    if (fxctl.down) return json({ code: 500 }, 503);
+    if (h === "locked" || h === "ghost") return json({ code: 404 }, 404);
+    if (h === "flaky") {
+      fxctl.flaky[h] = (fxctl.flaky[h] || 0) + 1;
+      if (fxctl.flaky[h] % 2) return json({ code: 404, results: [] }, 404);
+    }
+    if (fxctl.delay) await new Promise((r) => setTimeout(r, fxctl.delay));
+    if (kind === "media") return json({ results: h === "alpha" ? [rawFx(5, h, { media: { all: [{ type: "photo", url: "https://pbs.twimg.com/a.jpg?name=orig" }] } })] : [], cursor: { bottom: null } });
+    const page = Number(url.searchParams.get("cursor") || 0);
+    const shift = h === "beta" ? 5000 : 0;
+    let rows = [];
+    for (let i = page * 100; i < page * 100 + 100; i++) if (!fxctl.gone.has(i)) rows.push(rawFx(i + shift, h));
+    if (page === 0) rows = [...Array.from({ length: fxctl.new }, (_, j) => rawFx(-1 - j, h, { text: `جديد ${j}` })), ...rows];
+    return json({ results: rows, cursor: { bottom: page + 1 < fxctl.pages ? String(page + 1) : null } });
   }
   json({}, 404);
 }).listen(MOCK);

@@ -2,7 +2,7 @@
 التشغيل: npm run build && python3 tests/e2e/run.py   (يحتاج: pip install playwright && playwright install chromium)
 مصادر X وfxtwitter وبوابة الذكاء كلها وهمية، فلا يُرسل أي طلب خارجي.
 """
-import json, os, re, subprocess, sys, tempfile, time, traceback, urllib.request, zipfile
+import json, os, re, subprocess, sys, tempfile, time, traceback, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
@@ -14,6 +14,10 @@ BASE = 2 * 10**18
 BAD = {3: "يا كلب يا حقير انت وامك", 7: "بقتلك يا كلب والله لأذبحك", 12: "يا حمار يا غبي يا تافه", 21: "يا كلب يا حقير انت وامك"}
 state = {"pages": 3, "gone": set(), "new": 0, "fx": "ok", "flaky": 0}
 CORS = {"access-control-allow-origin": "*"}
+# مهام الخادم تجلب من الخادم المحلي مباشرة (لا اعتراض متصفح)، فتُزامَن حالته مع حالة الاعتراض هنا
+def fxctl(**kw):
+    try: urllib.request.urlopen(f"http://localhost:4174/__fxctl?{urllib.parse.urlencode(kw)}", timeout=5).read()
+    except Exception: pass
 
 
 def raw(i, h="alpha", **k):
@@ -157,7 +161,7 @@ def t_scroll(pg):
 
 @test("التحديث لا يحذف الأرشيف، ويكشف المحذوف، ويضيف الجديد")
 def t_again(pg):
-    state.update(pages=1, gone={50, 60}, new=5)
+    state.update(pages=1, gone={50, 60}, new=5); fxctl(pages=1, gone="50,60", new=5)
     extract(pg, "alpha", "سريع")
     expect(notice(pg)).to_contain_text("أُضيف 5 منشور جديد")
     expect(notice(pg)).to_contain_text("الأرشيف الآن 305")
@@ -166,19 +170,19 @@ def t_again(pg):
     expect(pg.get_by_test_id("count")).to_contain_text("2 نتيجة من 305")
     expect(pg.locator(f"[data-post='{BASE - 50}']")).to_contain_text("لم يعد متاحاً")
     pg.get_by_role("button", name="مسح (1)").click()
-    state.update(gone=set(), new=0, pages=3)
+    state.update(gone=set(), new=0, pages=3); fxctl(pages=3, gone="", new=0)
 
 
 @test("انقطاع المصدر لا يعلّم المنشورات محذوفة ولا يفقد شيئاً")
 def t_down(pg):
-    state["fx"] = "down"
+    state["fx"] = "down"; fxctl(down=1)
     extract(pg, "alpha", "سريع")
     expect(notice(pg)).to_contain_text("متوقف مؤقتاً", timeout=15000)
     expect(pg.get_by_test_id("count")).to_contain_text("من 305")
     pg.get_by_role("button", name="فحص المحذوف").click()
     expect(notice(pg)).to_contain_text("غير مستقرين", timeout=20000)
     expect(pg.get_by_role("button", name="2 لم يعد متاحاً")).to_be_visible()
-    state["fx"] = "ok"
+    state["fx"] = "ok"; fxctl(down=0)
 
 
 @test("القائمة والحساب يعودان بعد إعادة تحميل الصفحة")
@@ -316,10 +320,10 @@ def t_cases(pg):
 def t_links(pg):
     tab(pg, "المنشورات"); pg.get_by_role("button", name="تفريغ القائمة").click()
     pg.get_by_role("button", name="لصق روابط").click()
-    state["gone"] = {130}
+    state["gone"] = {130}; fxctl(gone="130")
     pg.get_by_label("روابط المنشورات").fill("\n".join(f"https://x.com/u/status/{BASE - i}" for i in range(131)))
     pg.get_by_role("button", name="جلب 131 منشور").click()
-    expect(notice(pg)).to_contain_text("أُضيف 130 منشوراً", timeout=20000); expect(notice(pg)).to_contain_text("تعذّر جلب 1"); state["gone"] = set()
+    expect(notice(pg)).to_contain_text("أُضيف 130 منشوراً", timeout=20000); expect(notice(pg)).to_contain_text("تعذّر جلب 1"); state["gone"] = set(); fxctl(gone="")
     analyzed(pg)
     pg.locator("[data-post]").first.get_by_role("button", name="الردود").click()
     pg.get_by_role("button", name="أضف الكل (3)").click(); expect(pg.get_by_test_id("selected")).to_contain_text("3 محدد")
@@ -386,6 +390,40 @@ def t_rules(pg):
     tab(pg, "الإعدادات"); pg.get_by_role("button", name="حذف منشور عادي").click()
     pg.get_by_label("كلمات يتجاهلها المحلل").fill("حمار"); pg.get_by_role("button", name="تجاهل", exact=True).click()
     expect(pg.get_by_role("button", name="إلغاء تجاهل حمار")).to_be_visible(); pg.get_by_role("button", name="إلغاء تجاهل حمار").click()
+
+
+
+@test("مهمة خادم تكمل بعد إغلاق الصفحة وتُستورد في متصفح جديد، وإعدادات الحساب مُزامَنة")
+def t_server_background(pg):
+    fxctl(delay=1200)
+    try:
+        ctx = pg.context.browser.new_context()
+        p2 = ctx.new_page(); p2.route("**/api.fxtwitter.com/**", fx); p2.route("**/api.vxtwitter.com/**", vx)
+        login(p2)
+        tab(p2, "المنشورات")
+        p2.get_by_role("button", name="حساب", exact=True).click()
+        p2.get_by_role("button", name="سريع", exact=False).first.click()
+        p2.get_by_label("اسم المستخدم أو رابط الحساب").fill("beta")
+        p2.get_by_role("button", name="استخراج المنشورات").click()
+        p2.wait_for_timeout(700)
+        p2.close()
+        time.sleep(8)
+        ctx.close()
+        # متصفح جديد تماماً: لا تخزين محلي ولا أرشيف، فلا يصل شيء إلا عبر الخادم
+        ctx3 = pg.context.browser.new_context()
+        p3 = ctx3.new_page(); p3.route("**/api.fxtwitter.com/**", fx); p3.route("**/api.vxtwitter.com/**", vx)
+        login(p3)
+        tab(p3, "السجل")
+        expect(p3.locator("[data-archive=beta]")).to_contain_text("300 منشور", timeout=20000)
+        p3.locator("[data-archive=beta]").get_by_role("button", name="فتح").click()
+        expect(p3.get_by_test_id("count")).to_contain_text("من 300")
+        p3.locator("[data-post] input[type=checkbox]").nth(0).check()
+        tab(p3, "البلاغ")
+        p3.get_by_role("button", name=re.compile("^إساءة وتحرش")).first.click()
+        expect(p3.get_by_label("تغريدات في البلاغ الواحد")).to_have_value("2", timeout=10000)
+        ctx3.close()
+    finally:
+        fxctl(delay=0)
 
 
 @test("النسخة الاحتياطية تُنزَّل وتُستعاد في متصفح جديد")
@@ -485,6 +523,11 @@ def extension_test(p):
     ctx.route("https://help.x.com/**", help_x)
     ctx.route("https://x.com/**", lambda r: r.fulfill(content_type="text/html", body='<a data-testid="AppTabBar_Profile_Link" href="/realme">p</a>'))
     pg = ctx.new_page(); login(pg)
+    # السجل مُزامَن من حساب الأداة؛ نمسحه هنا فلا تُستبعد منشورات الاختبار بوصفها مُبلَّغاً عنها سابقاً
+    tab(pg, "السجل")
+    if pg.get_by_role("button", name="مسح السجل").count():
+        pg.get_by_role("button", name="مسح السجل").first.click()
+        pg.get_by_role("dialog").get_by_role("button", name="مسح السجل").click()
     tab(pg, "الإعدادات"); expect(pg.get_by_text("الإضافة متصلة")).to_be_visible(timeout=8000)
     x = ctx.new_page(); x.goto("https://x.com/home"); expect(pg.get_by_text("@realme")).to_be_visible(timeout=8000); x.close()
     pg.reload(); expect(pg.get_by_text("@realme")).to_be_visible()
@@ -493,8 +536,12 @@ def extension_test(p):
     pg.get_by_role("button", name=re.compile("محتوى غير قانوني في أوروبا")).first.click()
     pg.get_by_label("الدولة التي يخالف المحتوى قوانينها").select_option("Germany")
     pg.get_by_label("السبب القانوني للبلاغ").select_option("Cyber violence")
-    pg.get_by_label("تغريدات في البلاغ الواحد").fill("2")
-    n = pg.locator("[data-batch]").count(); assert n == 2, n
+    # في هذا السياق المُزامَن بقي منشوران قويان فقط (بعض المشتبه بهم مُبلَّغ سابقاً أو بقرار «آمن»)، فنختار منشوراً لكل بلاغ
+    pg.get_by_label("تغريدات في البلاغ الواحد").fill("1")
+    # السجل مُزامَن من حساب الأداة، فالمُبلَّغ سابقاً مستبعد افتراضياً؛ نضمّنه كما في اختبار البلاغ الرئيسي
+    if (c := pg.get_by_text("ضمّن الكل في هذا البلاغ")).count(): c.click()
+    if (c := pg.get_by_text("تضمين ما سبق الإبلاغ عنه")).count(): c.click()
+    expect(pg.locator("[data-batch]")).to_have_count(2, timeout=10000)
     links = [a.get_attribute("href") for a in pg.locator("[data-batch] details a").all()]
     send = pg.get_by_test_id("auto-send"); expect(send).to_be_disabled(); expect(pg.get_by_text("ينقص: تأكيد المراجعة")).to_be_visible()
     pg.locator("#details").fill("وصف تجريبي"); pg.get_by_label(re.compile("^بريدك")).fill("me@example.com"); pg.get_by_label(re.compile("راجعت هذه المنشورات")).check()
@@ -518,7 +565,11 @@ def extension_test(p):
     assert all(g["country"] == "Germany" and g["reason"] == "Cyber violence" and g["sub"] == "Other" for g in got), got
     expect(pg.get_by_test_id("queue")).to_have_count(0); expect(pg.get_by_text("أُرسلت")).to_have_count(2)
     with form.expect_event("close"): bar.get_by_role("button", name="إغلاق والعودة").click()
-    pg.reload(); tab(pg, "السجل"); expect(pg.get_by_text("نموذج · 2 رابط")).to_have_count(2)
+    pg.reload(); tab(pg, "السجل"); expect(pg.get_by_text("سجل البلاغات")).to_be_visible(timeout=10000)
+    for _ in range(50):  # منها بلاغا هذا الاختبار، وقد يبقى الأقدم المُزامَن
+        if pg.get_by_text("نموذج · 1 رابط").count() >= 2: break
+        pg.wait_for_timeout(200)
+    assert pg.get_by_text("نموذج · 1 رابط").count() >= 2
     ctx.close()
 
 

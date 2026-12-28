@@ -39,23 +39,39 @@ interface Reply {
   data: any;
 }
 
-/** المصدر متقلب: يعيد أحياناً 500 أو 404 لحساب موجود ثم يعمل بعد ثوانٍ، فنعيد المحاولة قبل الحكم. */
+const timeoutSignal = (ms: number): AbortSignal => {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+  const c = new AbortController();
+  setTimeout(() => c.abort(), ms);
+  return c.signal;
+};
+const backoffMs = (status: number, attempt: number) => {
+  const base = status === 429 ? 3000 : 800;
+  const cap = status === 429 ? 20000 : 12000;
+  return Math.min(cap, base * 2 ** attempt) + Math.random() * 300;
+};
+
+/**
+ * المصدر متقلب: يعيد أحياناً 404 أو 429 أو 5xx (بما فيها 503) لحساب موجود ثم يعمل بعد ثوانٍ،
+ * فنعيد المحاولة بتراجع أُسّي قبل الحكم، ولا نتوقف عند أول عثرة.
+ */
 async function getJson(url: string, signal?: AbortSignal, retries = 3, retry404 = 0): Promise<Reply> {
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted) throw aborted();
-    const timeout = AbortSignal.timeout(TIMEOUT);
+    const timeout = timeoutSignal(TIMEOUT);
+    const combined = signal ? (typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timeout]) : timeout) : timeout;
     try {
-      const res = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
-      const again = res.status === 404 ? attempt < retry404 : (res.status === 429 || (res.status >= 500 && res.status !== 503)) && attempt < retries;
+      const res = await fetch(url, { signal: combined });
+      const again = res.status === 404 ? attempt < retry404 : (res.status === 429 || res.status >= 500) && attempt < retries;
       if (again) {
-        await sleep((res.status === 429 ? 4000 : 900) * (attempt + 1), signal);
+        await sleep(backoffMs(res.status, attempt), signal);
         continue;
       }
       return { status: res.status, data: await res.json().catch(() => null) };
     } catch (e) {
       if (signal?.aborted) throw aborted();
       if (attempt >= retries) throw new ApiError("تعذّر الاتصال بمصدر البيانات. تحقق من الإنترنت أو من حاجب الإعلانات.", 0);
-      await sleep(900 * (attempt + 1), signal);
+      await sleep(backoffMs(0, attempt), signal);
     }
   }
 }
@@ -169,7 +185,7 @@ export async function getTimelinePage(handle: string, timeline: Timeline, cursor
   const q = new URLSearchParams({ count: "100" });
   if (timeline === "replies") q.set("with_replies", "true");
   if (cursor) q.set("cursor", cursor);
-  const { status, data } = await getJson(`${FX}/profile/${encodeURIComponent(handle)}/${timeline === "media" ? "media" : "statuses"}?${q}`, signal, 3, 1);
+  const { status, data } = await getJson(`${FX}/profile/${encodeURIComponent(handle)}/${timeline === "media" ? "media" : "statuses"}?${q}`, signal, 4, 3);
   if (status === 204 || (status === 404 && timeline === "media" && !cursor)) return { posts: [], cursor: null };
   // 404 في وسط الخط الزمني خلل في المصدر وليس نهايته، فلا نعدّه اكتمالاً
   if (status === 404) throw notVisible(handle);
@@ -255,7 +271,7 @@ export async function searchPosts(query: string, cursor: string | null, useXApi:
   if (!useXApi) {
     const q = new URLSearchParams({ q: query, feed: "latest", count: "50" });
     if (cursor) q.set("cursor", cursor);
-    const { status, data } = await getJson(`${FX}/search?${q}`, signal, 1);
+    const { status, data } = await getJson(`${FX}/search?${q}`, signal, 3);
     if (status === 200 && Array.isArray(data?.results)) return { posts: toPosts(data.results, null), cursor: data.cursor?.bottom ?? null, source: "free" };
     if (status === 404) return { posts: [], cursor: null, source: "free" };
     if (status === 429) throw sourceError(status);
