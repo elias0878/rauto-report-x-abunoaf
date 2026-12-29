@@ -110,7 +110,8 @@ describe("البلاغ", () => {
     for (const cat of REPORT_CATEGORIES) {
       for (const lang of ["ar", "en"] as const) {
         const t = template(cat, lang, "someone", { count: 7, when: "2026-01-01 إلى 2026-02-01", kind: "Contact Information (such as personal email address or phone number)", reason: "Cyber violence", country: "Germany", sub: "Cyber harassment" });
-        expect(t.length).toBeLessThanOrEqual(1000); // حد خانة التفاصيل في النماذج
+        expect(t.length).toBeLessThanOrEqual(240); // X لا يقبل في خانة التفاصيل أكثر من ~240 حرفاً
+        expect(t.length).toBeGreaterThan(50);
         expect(hasPlaceholder(t)).toBe(false);
       }
       expect(template(cat, "ar", "someone")).toContain("someone");

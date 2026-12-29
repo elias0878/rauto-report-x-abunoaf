@@ -147,7 +147,7 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
     ],
     subcategories: DSA_SUBCATEGORIES,
     policyEn: "Digital Services Act",
-    warning: "نموذج DSA مخصص للمحتوى الذي تعتقد أنه غير قانوني داخل الاتحاد الأوروبي، ويطلب الدولة والسبب القانوني. التفاصيل فيه محدودة بـ 1000 حرف.",
+    warning: "نموذج DSA مخصص للمحتوى الذي تعتقد أنه غير قانوني داخل الاتحاد الأوروبي، ويطلب الدولة والسبب القانوني. التفاصيل في هذه الأداة محدودة بـ 240 حرفاً لأن X لا يقبل في خانة التفاصيل أكثر من ذلك غالباً.",
   },
   {
     id: "impersonation",
@@ -210,59 +210,62 @@ export function batches<T>(items: T[], size: number): T[][] {
   return out;
 }
 
-/** فقرات خاصة بكل فئة تشرح وجه المخالفة والضرر والطلب. تُراجَع دائماً قبل الإرسال، ويمكن تعديلها. */
+/** أقصى طول لنص التفاصيل الذي نرسله: X لا يقبل في خانة التفاصيل أكثر من ~200–240 حرفاً غالباً */
+export const REPORT_TEXT_MAX = 240;
+
+/** فقرات خاصة بكل فئة تشرح وجه المخالفة باختصار، لتبقى الرسالة كلها ضمن حد X. تُراجَع دائماً قبل الإرسال، ويمكن تعديلها. */
 const SPECIFIC: Record<string, [string, string]> = {
   abuse: [
-    "تُظهر المنشورات المرفقة نمطاً متكرراً من الاستهداف والإهانة والمضايقة لشخص أو أكثر أو تحريضاً على استهدافهم، وهو ما تخالف سياسة الإساءة والتحرش. الضرر هنا ليس منشوراً واحداً، بل استمرار هذا السلوك علناً بما يرهب المستهدفين ويسكتهم ويشجع آخرين على تقليده.",
-    "The linked posts show a repeated pattern of targeting, insulting and harassing one or more people, or inciting others to target them, in violation of the Abuse and Harassment policy. The harm is not a single post but the public continuation of this behaviour, which intimidates and silences the people targeted and encourages others to copy it.",
+    "تُظهر المنشورات نمطاً متكرراً من الاستهداف والإهانة أو التحريض على استهداف أشخاص، ما يرهب المستهدفين ويسكتهم.",
+    "The linked posts repeatedly target, insult or incite against people, intimidating victims into silence.",
   ],
   hate: [
-    "المحتوى المرفق يهاجم أشخاصاً بسبب سمات محمية كالعرق أو الدين أو الأصل أو الجنس أو الإعاقة، ويتضمن عبارات تحقيرية أو تحريضية ضد جماعة كاملة. الخطاب الذي يصف جماعة بأنها دونية أو يستحق أفرادها الإقصاء أو الأذى ينتهك سياسة خطاب الكراهية ويعرّض أشخاصاً حقيقيين للخطر.",
-    "The linked content attacks people because of protected characteristics such as race, religion, origin, sex or disability, and includes demeaning or inciting language against an entire group. Speech that portrays a group as inferior or claims its members deserve exclusion or harm violates the Hateful Conduct policy and puts real people at risk.",
+    "المحتوى يهاجم أشخاصاً بسبب العرق أو الدين أو الجنس أو الإعاقة بعبارات تحقيرية أو تحريضية ضد جماعة كاملة.",
+    "The content attacks people over race, religion, sex or disability, demeaning or inciting against a whole group.",
   ],
   violent: [
-    "تتضمن المنشورات المرفقة تهديدات صريحة بإيذاء جسدي أو تحريضاً على العنف أو تمجيداً له ضد أشخاص محددين أو جماعات. التهديدات العلنية بالعنف تخلق خطراً حقيقياً على سلامة المستهدفين وترهبهم، لذلك أطلب مراجعة عاجلة واتخاذ إجراء فوري قبل أن يتحول التهديد إلى فعل.",
-    "The linked posts contain explicit threats of physical harm, incitement to violence, or glorification of violence against specific people or groups. Public threats of violence create a real risk to the safety of those targeted and intimidate them, so I ask for urgent review and immediate action before a threat turns into action.",
+    "المنشورات تتضمن تهديدات بالإيذاء الجسدي أو تحريضاً على العنف أو تمجيده، ما يعرّض المستهدفين لخطر حقيقي.",
+    "The posts contain threats of physical harm, incitement to violence or its glorification, endangering those targeted.",
   ],
   private: [
-    "المنشورات المرفقة تنشر معلومات خاصة عن أشخاص دون إذنهم، ونوع المعلومات كما هو موضح في اختيار «النوع» بهذا البلاغ. نشر البيانات الشخصية يعرّض أصحابها للمضايقة وسرقة الهوية وأذى جسدي أحياناً، وأطلب إزالة المعلومات والمنشورات المخالفة ومنع إعادة نشرها.",
-    "The linked posts publish people's private information without their consent; the type of information is as selected in this report. Publishing personal data exposes the people concerned to harassment, identity theft and sometimes physical harm. I ask that the information and the violating posts be removed and re-uploads prevented.",
+    "المنشورات تنشر معلومات خاصة دون إذن أصحابها، ونوعها موضح في اختيار النوع. نشرها يعرّضهم للمضايقة وسرقة الهوية.",
+    "The posts publish private information without consent; type is selected. Victims face harassment and identity theft.",
   ],
   selfharm: [
-    "المنشورات المرفقة تشجع على إيذاء النفس أو الانتحار أو تصفهما بأنهما حل مقبول، أو تعبر عن نية واضحة لإيذاء النفس. المحتوى الذي يشجع على إيذاء النفس قد يدفع أشخاصاً ضعفاء إلى تقليده، وأطلب إزالته ومراجعة الحساب منعاً لانتشار هذا الضرر.",
-    "The linked posts encourage self-harm or suicide, present them as an acceptable solution, or express a clear intent to self-harm. Content that encourages self-harm can push vulnerable people to imitate it. I ask that it be removed and the account reviewed to stop this harm spreading.",
+    "المنشورات تشجع على إيذاء النفس أو الانتحار أو تعبر عن نية واضحة لإيذائه، وهو محتوى قد يدفع الضعفاء لتقليده.",
+    "The posts encourage self-harm/suicide or show clear intent to self-harm, risking imitation by vulnerable people.",
   ],
   cse: [
-    "تشير المنشورات المرفقة إلى محتوى يستغل الأطفال جنسياً أو يعرض قاصرين لمحتوى جنسي، وهو ممنوع منعاً باتاً ويشكل ضرراً جسيماً وإجراماً. أطلب الإزالة الفورية وحفظ الأدلة وإحالة الأمر إلى الجهات المختصة بحماية الأطفال. أرسل الروابط فقط للمراجعة، دون تحميل المحتوى أو إعادة مشاركته.",
-    "The linked posts point to content that sexually exploits children or exposes minors to sexual content, which is strictly prohibited and a grave harm and crime. I ask for immediate removal, preservation of evidence, and referral to the competent child-protection authorities. I am sending links only for review, without downloading or resharing the content.",
+    "المنشورات تشير إلى استغلال جنسي للأطفال أو تعريض قاصرين لمحتوى جنسي، وهو جريمة جسيمة. أرسل الروابط فقط دون تحميل المحتوى.",
+    "The posts point to child sexual exploitation or exposing minors to sexual content — a grave crime. Links only; please remove at once.",
   ],
   takeitdown: [
-    "الوسائط الحميمة في المنشورات المرفقة نُشرت أو جارٍ التهديد بنشرها دون رضا صاحبها، وأنا أعتقد بحسن نية أن هذا النشر غير مصرح به. الوسائط الحميمة المنشورة دون رضا تنتهك خصوصية الضحية وكرامتها وتسبب أذى نفسياً جسيماً، وأطلب إزالتها ومنع إعادة رفعها.",
-    "The intimate media in the linked posts was published, or is being threatened with publication, without the subject's consent, and I believe in good faith that this disclosure is unauthorised. Non-consensual intimate media violates the victim's privacy and dignity and causes severe psychological harm. I ask that it be removed and re-uploads prevented.",
+    "الوسائط الحميمة نُشرت أو يُهدَّد بنشرها دون رضا صاحبها، وأعتقد بحسن نية أنه نشر غير مصرح به يسبب أذى نفسياً جسيماً.",
+    "Intimate media was shared or threatened without consent; I believe in good faith this is unauthorized and gravely harmful.",
   ],
   illegal: [
-    "المنشورات المرفقة تعرض أو تسهّل شراء أو بيع سلع أو خدمات محظورة أو منظمة دون ترخيص، سواء كانت ممنوعات أو أسلحة أو خدمات احتيالية. هذا النشاط التجاري العلني يعرّض المشترين للخطر ويخالف سياسة السلع والخدمات غير القانونية، وأطلب إزالة المنشورات ومراجعة الحساب.",
-    "The linked posts offer or facilitate buying or selling prohibited or regulated goods or services without authorisation, whether drugs, weapons or fraudulent services. This open commercial activity endangers buyers and violates the policy on illegal or regulated goods and services. I ask that the posts be removed and the account reviewed.",
+    "المنشورات تعرض أو تسهّل بيع سلع وخدمات محظورة أو منظمة دون ترخيص، سواء ممنوعات أو أسلحة، مما يعرّض المشترين للخطر.",
+    "The posts offer or facilitate prohibited or regulated goods/services without a licence, endangering buyers and the public.",
   ],
   impersonation: [
-    "الحساب المُبلَّغ عنه ينتحل هوية شخص أو جهة لا يملكها، ويقدم نفسه على أنه صاحبها بما يضلل الجمهور ويعرض صاحبي الهوية الحقيقيين والمتابعين لخطر الاحتيال أو الإساءة. أطلب تعليق الحساب المنتحل وحماية الهوية الأصلية.",
-    "The reported account impersonates a person or organisation it does not own and presents itself as the real owner, misleading the public and exposing both the genuine owner and followers to fraud or abuse. I ask that the impersonating account be suspended and the real identity protected.",
+    "الحساب ينتحل هوية شخص أو جهة لا يملكها ويقدّم نفسه كصاحبها، مما يضلل الجمهور ويعرّضه للاحتيال أو الإساءة.",
+    "The account impersonates a person or organisation it does not own, misleading the public and enabling fraud or abuse.",
   ],
   underage: [
-    "يبدو من محتوى الحساب وسياقه أن مشغّله دون الحد الأدنى لسن استخدام المنصة. بقاء حسابات القاصرين الصغار على المنصة يعرّضهم لمخاطر تواصل غير آمن ومحتوى غير مناسب، وأطلب مراجعة الحساب واتخاذ الإجراء المناسب لحماية القاصر.",
-    "From the account's content and context, its operator appears to be below the minimum age for using the platform. Young minors remaining on the platform exposes them to unsafe contact and inappropriate content. I ask that the account be reviewed and appropriate action taken to protect the minor.",
+    "يبدو أن مشغّل الحساب دون الحد الأدنى لسن المنصة، وبقاؤه يعرّض قاصراً صغيراً لمخاطر تواصل غير آمن ومحتوى غير مناسب.",
+    "The operator appears below the platform's minimum age; a young minor here risks unsafe contact and unsuitable content.",
   ],
   spam: [
-    "الحساب أو المنشورات المرفقة تنشئ محتوى مزعجاً أو احتيالياً أو آلياً على نطاق واسع، بما يشمل الرسائل أو الروابط المضللة. هذا السلوك يضر بثقة مستخدمي المنصة ويخالف سياسة التلاعب والسبام.",
-    "The account or linked posts create spammy, deceptive or automated content at scale, including misleading messages and links. This behaviour harms trust in the platform and violates the Platform Manipulation and Spam policy.",
+    "الحساب أو المنشورات تنشر محتوى مزعجاً أو احتيالياً أو آلياً واسع النطاق يضر بثقة مستخدمي المنصة.",
+    "The account or linked posts spread spammy, deceptive or automated content at scale, harming user trust.",
   ],
   copyright: [
-    "أنا صاحب الحق في العمل الأصلي الموصوف في هذا النموذج أو وكيله المفوض. المنشورات المرفقة تنسخ عملي وتنشره دون إذني ودون أي ترخيص مني أو أساس أراه مشروعاً. أطلب إزالة المواد المخالفة ومعالجة هذا الإشعار وفق قانون DMCA، وإشعاري بالنتيجة.",
-    "I am the copyright owner of the original work described in this form, or its authorised agent. The linked posts copy and publish my work without my permission and without any licence or lawful basis I can see. I ask that the infringing material be removed and this notice handled under the DMCA, and that I be notified of the outcome.",
+    "أنا صاحب الحق في العمل الأصلي الموصوف في هذا النموذج أو وكيله المفوض، والمنشورات تنسخه دون إذني. أطلب إزالته وفق DMCA.",
+    "I am the rights owner (or authorized agent) of the work described here; the linked posts copy it without permission. Remove under DMCA.",
   ],
   dsa: [
-    "أقدم هذا البلاغ بشأن محتوى يُعتقد أنه غير قانوني داخل الاتحاد الأوروبي، وفق الخيارات المحددة في هذا النموذج من دولة وسبب قانوني وتصنيف فرعي. تُظهر المنشورات المرفقة المخالفة موثقة بالروابط المباشرة، وأطلب فحصها وفحص الحساب واتخاذ الإجراءات المناسبة بما في ذلك إزالة المحتوى غير القانوني وإبلاغي بالنتيجة.",
-    "I am submitting this notice about content I believe is illegal within the EU, as specified by the country, legal reason and subcategory selected in this form. The linked posts document the violation directly. I ask that they and the account be examined, appropriate action taken including removal of the illegal content, and that I be notified of the outcome.",
+    "أبلغ عن محتوى أعتقد أنه غير قانوني في الاتحاد الأوروبي كما هو محدد بخيارات هذا النموذج، وأطلب فحصه وإزالته وإشعاري بالنتيجة.",
+    "I report content I believe is illegal in the EU, as specified by this form's selections; please examine and remove it, and notify me.",
   ],
 };
 
@@ -278,33 +281,59 @@ export interface TemplateOpts {
 export const template = (c: ReportCategory, lang: "ar" | "en", handle: string, o: TemplateOpts = {}) => {
   const spec = SPECIFIC[c.id];
   const body = spec ? (lang === "en" ? spec[1] : spec[0]) : "";
-  if (lang === "en") {
-    const bits = [`I am reporting content posted by @${handle} that I believe violates X's ${c.policyEn} policy.`];
-    if (o.count && o.count > 1) bits.push(`This report covers ${o.count} linked posts from the same account, which together show a clear pattern rather than an isolated incident.`);
-    else if (o.count === 1) bits.push("The linked post is documented by its direct URL in this report.");
-    if (o.when) bits.push(`The posts are dated: ${o.when}.`);
-    if (c.id === "dsa") {
-      if (o.country) bits.push(`Country where the content is believed illegal: ${o.country}.`);
-      if (o.reason) bits.push(`Legal reason: ${o.reason}${o.sub ? ` — subcategory: ${o.sub}` : ""}.`);
-    }
-    if (o.kind) bits.push(`Type of information: ${o.kind}.`);
-    if (body) bits.push(body);
-    bits.push("Please review the linked posts and the account, take appropriate action under the policy, and let me know the outcome. Thank you.");
-    return bits.join("\n\n");
+  const en = lang === "en";
+  const intro = en ? `I am reporting @${handle} for ${c.policyEn} violations.` : `أبلّغ عن @${handle} أرى أنه يخالف سياسة «${c.title}».`;
+  const closing = en ? "Please remove the violating content and review the account." : "أرجو مراجعة المنشورات والحساب واتخاذ إجراء مناسب وإشعاري بالنتيجة.";
+  const shortClosing = en ? "Please remove it and review the account." : "أرجو المراجعة والإزالة وإشعاري بالنتيجة.";
+  const countBit =
+    o.count && o.count > 1
+      ? en
+        ? `${o.count} linked posts are included.`
+        : `يشمل البلاغ ${o.count} ${o.count === 2 ? "منشوران" : o.count <= 10 ? "منشورات" : "منشوراً"}.`
+      : "";
+  const whenBit = o.when ? (en ? `Dates: ${o.when}.` : `التواريخ: ${o.when}.`) : "";
+  const kindBit = o.kind ? (en ? `Type of information: ${o.kind}.` : `نوع المعلومات: ${o.kind}.`) : "";
+  const countryBit = c.id === "dsa" && o.country ? (en ? `Country: ${o.country}.` : `الدولة: ${o.country}.`) : "";
+  const reasonBit = c.id === "dsa" && o.reason ? (en ? `Legal reason: ${o.reason}.` : `السبب القانوني: ${o.reason}.`) : "";
+  const subBit = c.id === "dsa" && o.sub ? (en ? `Subcategory: ${o.sub}.` : `التصنيف الفرعي: ${o.sub}.`) : "";
+  const pack = (bits: string[]) => bits.filter(Boolean).join("\n");
+  // X لا يقبل في خانة التفاصيل أكثر من ~240 حرفاً، فنُسقط التفاصيل الثانوية بالتدريج
+  // (التواريخ ثم التصنيف الفرعي ثم الدولة والعدد ثم النوع والسبب) ثم نختصر الختام،
+  // وأخيراً نقطع المتن عند حد آمن — ليبقى النص الكامل دائماً ضمن الحد مهما طالت الخيارات.
+  const stages: string[][] = [
+    [countBit, whenBit, countryBit, reasonBit, subBit, kindBit],
+    [countBit, "", countryBit, reasonBit, subBit, kindBit],
+    [countBit, "", countryBit, reasonBit, "", kindBit],
+    [countBit, "", "", reasonBit, "", kindBit],
+    ["", "", "", reasonBit, "", kindBit],
+    ["", "", "", "", "", kindBit],
+    ["", "", "", "", "", ""],
+  ];
+  for (const ex of stages) {
+    const t = pack([intro, ...ex, body, closing]);
+    if (t.length <= REPORT_TEXT_MAX) return t;
   }
-  const bits = [`أبلّغ عن محتوى نشره الحساب @${handle} أرى أنه يخالف سياسة «${c.title}» في X.`];
-  if (o.count && o.count > 1) bits.push(`يشمل هذا البلاغ ${o.count} منشوراً مرتبطاً من الحساب نفسه، وهي مجتمعة تُظهر نمطاً واضحاً لا حادثة معزولة.`);
-  else if (o.count === 1) bits.push("المنشور المرتبط موثّق برابطه المباشر في هذا البلاغ.");
-  if (o.when) bits.push(`تواريخ المنشورات: ${o.when}.`);
-  if (c.id === "dsa") {
-    if (o.country) bits.push(`الدولة التي يُعتقد أن المحتوى غير قانوني فيها: ${o.country}.`);
-    if (o.reason) bits.push(`السبب القانوني: ${o.reason}${o.sub ? ` — التصنيف الفرعي: ${o.sub}` : ""}.`);
+  for (const ex of stages) {
+    const t = pack([intro, ...ex, body, shortClosing]);
+    if (t.length <= REPORT_TEXT_MAX) return t;
   }
-  if (o.kind) bits.push(`نوع المعلومات: ${o.kind}.`);
-  if (body) bits.push(body);
-  bits.push("أرجو مراجعة المنشورات المرتبطة والحساب، واتخاذ الإجراء المناسب وفق السياسة، وإشعاري بالنتيجة. شكراً لكم.");
-  return bits.join("\n\n");
+  const fixedLen = intro.length + 1 + shortClosing.length;
+  const room = Math.max(0, REPORT_TEXT_MAX - fixedLen - 1);
+  let cut = body.slice(0, room);
+  const dot = cut.lastIndexOf(".");
+  cut = (dot > room * 0.5 ? cut.slice(0, dot + 1) : cut.slice(0, Math.max(0, cut.lastIndexOf(" ")))).trimEnd();
+  if (cut && !cut.endsWith(".")) cut += ".";
+  return fitReportText(pack([intro, cut, shortClosing]));
 };
+
+/** يقتطع نصاً أطول من حد X عند أقرب حد كلمة حتى لا يُرسل مبتوراً في منتصف كلمة */
+export const fitReportText = (text: string) => {
+  if (text.length <= REPORT_TEXT_MAX) return text;
+  const cut = text.slice(0, REPORT_TEXT_MAX);
+  const sp = cut.lastIndexOf(" ");
+  return (sp > REPORT_TEXT_MAX * 0.7 ? cut.slice(0, sp) : cut).trimEnd();
+};
+
 /** يحل محله اسم كل حساب عند الإبلاغ عن عدة حسابات بوصف واحد */
 export const ACCOUNT_TOKEN = "{الحساب}";
 export const hasPlaceholder = (text: string) => /\[([^\]]*)\]/.test(text);

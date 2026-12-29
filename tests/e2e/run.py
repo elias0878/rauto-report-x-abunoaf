@@ -245,6 +245,13 @@ def t_review(pg):
 @test("البلاغ: الفئة المقترحة والتأكيد والقالب والنسخ والسجل والتراجع")
 def t_report(pg):
     pg.get_by_role("button", name=re.compile("^إساءة وتحرش")).first.click()
+    # التوزيع التلقائي: منشورا الإساءة في بلاغهما ومنشور العنف في بلاغه
+    expect(pg.locator("[data-batch='1']")).to_contain_text("2 رابط")
+    expect(pg.locator("[data-batch='1']")).to_contain_text("إساءة وتحرش")
+    expect(pg.locator("[data-batch='2']")).to_contain_text("1 رابط")
+    expect(pg.locator("[data-batch='2']")).to_contain_text("تهديد وعنف")
+    # تغيير يدوي: إطفاء التوزيع ثم ضم الكل في الفئة المختارة
+    if (c := pg.get_by_text("توزيع تلقائي على الفئات")).count(): c.click()
     if (c := pg.get_by_text("ضمّن الكل في هذا البلاغ")).count(): c.click()
     batch = pg.locator("[data-batch='1']")
     expect(batch).to_contain_text("3 رابط")
@@ -534,6 +541,8 @@ def extension_test(p):
     extract(pg, "alpha", "سريع"); analyzed(pg)
     pg.get_by_role("button", name=re.compile(r"^جهّز البلاغ \(")).click()
     pg.get_by_role("button", name=re.compile("محتوى غير قانوني في أوروبا")).first.click()
+    # إطفاء التوزيع يدوياً لاختبار نموذج DSA في فئة واحدة كما هو مصمم
+    if (c := pg.get_by_text("توزيع تلقائي على الفئات")).count(): c.click()
     pg.get_by_label("الدولة التي يخالف المحتوى قوانينها").select_option("Germany")
     pg.get_by_label("السبب القانوني للبلاغ").select_option("Cyber violence")
     # في هذا السياق المُزامَن بقي منشوران قويان فقط (بعض المشتبه بهم مُبلَّغ سابقاً أو بقرار «آمن»)، فنختار منشوراً لكل بلاغ
